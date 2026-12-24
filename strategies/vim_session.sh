@@ -2,20 +2,31 @@
 
 # "vim session strategy"
 #
-# Restores a vim session from 'Session.vim' file, if it exists.
-# If 'Session.vim' does not exist, it falls back to invoking the original
-# command (without the `-S` flag).
+# Restores a vim session from the 'Session.vim' file, if it exists.
+# A session file that was named explicitly (`vim -S work.vim`) is kept.
+# Without a session file, the original command is used again.
 
 ORIGINAL_COMMAND="$1"
 DIRECTORY="$2"
+PROGRAM="${PROGRAM:-vim}"
 
-vim_session_file_exists() {
-	[ -e "${DIRECTORY}/Session.vim" ]
+session_file_of_the_command() {
+	local rest=" $ORIGINAL_COMMAND "
+	[[ "$rest" == *" -S "* ]] || return
+	rest="${rest#* -S }"
+	printf '%s' "${rest%% *}"
 }
 
 main() {
-	if vim_session_file_exists; then
-		echo "vim -S"
+	local file
+	file="$(session_file_of_the_command)"
+	if [ -n "$file" ] && { [ -e "$file" ] || [ -e "$DIRECTORY/$file" ]; }; then
+		echo "$ORIGINAL_COMMAND"
+	elif [ -e "$DIRECTORY/Session.vim" ]; then
+		echo "$PROGRAM -S"
+	elif [[ " $ORIGINAL_COMMAND " == *" -S "* ]]; then
+		# The session file is gone, so -S would fail.
+		echo "$PROGRAM"
 	else
 		echo "$ORIGINAL_COMMAND"
 	fi

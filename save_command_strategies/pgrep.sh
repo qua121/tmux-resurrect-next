@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 
-CURRENT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-
 PANE_PID="$1"
 
 exit_safely_if_empty_ppid() {

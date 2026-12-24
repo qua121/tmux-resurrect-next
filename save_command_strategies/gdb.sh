@@ -1,22 +1,17 @@
 #!/usr/bin/env bash
 
-CURRENT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+# "gdb save strategy"
+#
+# Makes the bash in the pane write its history, and takes the last line of it.
 
 PANE_PID="$1"
 
-exit_safely_if_empty_ppid() {
-	if [ -z "$PANE_PID" ]; then
-		exit 0
-	fi
-}
-
-full_command() {
-	gdb -batch --eval "attach $PANE_PID" --eval "call write_history(\"/tmp/bash_history-${PANE_PID}.txt\")" --eval 'detach' --eval 'q' >/dev/null 2>&1
-	\tail -1 "/tmp/bash_history-${PANE_PID}.txt"
-}
-
 main() {
-	exit_safely_if_empty_ppid
-	full_command
+	local file
+	[ -n "$PANE_PID" ] || return
+	file="$(mktemp "${TMPDIR:-/tmp}/bash_history.XXXXXX")" || return
+	gdb -batch --eval "attach $PANE_PID" --eval "call write_history(\"$file\")" --eval 'detach' --eval 'q' >/dev/null 2>&1
+	tail -n 1 "$file"
+	rm -f "$file"
 }
 main

@@ -43,7 +43,7 @@ main() {
 	set_default_strategies
 	set_script_path_options
 	set_status_placeholder
-	tmux run-shell -b "'$CURRENT_DIR/scripts/background.sh'"
+	tmux run-shell -b "exec '$CURRENT_DIR/scripts/background.sh'"
 }
 main
 exit 0

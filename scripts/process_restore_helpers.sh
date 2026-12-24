@@ -4,11 +4,14 @@
 # Reads the lists once. Both are lists of shell words, so that an entry can be
 # quoted: 'ssh "~rails server->rails server *"'.
 load_restore_list() {
+	local list
 	RESTORE_PROCESSES="$(get_tmux_option "$restore_processes_option" "$restore_processes")"
 	RESTORE_LIST=()
 	[ "$RESTORE_PROCESSES" = "false" ] && return 1
+	list="$(get_tmux_option "$default_proc_list_option" "$default_proc_list") $RESTORE_PROCESSES"
 	set -f # an unquoted "*" is not a file name pattern
-	eval "RESTORE_LIST=($(get_tmux_option "$default_proc_list_option" "$default_proc_list") $RESTORE_PROCESSES)"
+	# Words without quotes around "->" are not valid for the shell.
+	eval "RESTORE_LIST=($list)" 2>/dev/null || read -r -a RESTORE_LIST <<< "$list"
 	set +f
 }
 

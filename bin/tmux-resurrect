@@ -31,17 +31,19 @@ CURRENT_DIR="$(cd "$(dirname "$SOURCE")/../scripts" && pwd)"
 
 while getopts "L:S:h" option; do
 	case "$option" in
-		L) export RESURRECT_SOCKET="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$OPTARG" ;;
-		S) export RESURRECT_SOCKET="$OPTARG" ;;
+		L) RESURRECT_SOCKET="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$OPTARG" ;;
+		S) RESURRECT_SOCKET="$OPTARG" ;;
 		h) usage; exit ;;
 		*) usage >&2; exit 2 ;;
 	esac
 done
 shift $((OPTIND - 1))
+export RESURRECT_SOCKET
 
+# shellcheck source=../scripts/variables.sh
 source "$CURRENT_DIR/variables.sh"
+# shellcheck source=../scripts/helpers.sh
 source "$CURRENT_DIR/helpers.sh"
-OUTPUT="terminal"
 
 is_running() { [ -n "$(tmux list-sessions 2>/dev/null)" ]; }
 

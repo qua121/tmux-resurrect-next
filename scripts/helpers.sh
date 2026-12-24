@@ -7,6 +7,7 @@ SUPPORTED_VERSION="2.7"
 RESURRECT_FILE_PREFIX="tmux_resurrect"
 RESURRECT_FILE_EXTENSION="txt"
 
+# shellcheck disable=SC2034 # used by the scripts
 NL=$'\n'
 d=$'\t'   # separates the fields in a save file
 u=$'\037' # separates fields inside the scripts: `read` merges empty fields at a tab
@@ -152,6 +153,7 @@ find_resurrect_dir() {
 	local dir default="${XDG_DATA_HOME:-$HOME/.local/share}/tmux/resurrect"
 	[ -d "$HOME/.tmux/resurrect" ] && default="$HOME/.tmux/resurrect"
 	dir="$(get_tmux_option "$resurrect_dir_option" "$default")"
+	# shellcheck disable=SC2088 # a "~" that tmux did not expand
 	case "$dir" in "~" | "~/"*) dir="$HOME${dir#\~}" ;; esac
 	dir="$(replace_all "$dir" '$HOSTNAME' "$(host_name)")"
 	RESURRECT_DIR="$(replace_all "$dir" '$HOME' "$HOME")"

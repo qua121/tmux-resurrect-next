@@ -197,6 +197,7 @@ test_empty_save_does_not_end_the_session() {
 
 # #477 #90 #336 #364
 test_directory_for_new_windows() {
+	tmux_at_least 3 2 || skip "tmux before 3.2 does not tell the directory of a session"
 	start_server -s work -c "$T/home"
 	run_in work: "cd /usr"
 	wait_for '[ "$(tm display-message -p -t work: "#{pane_current_path}")" = /usr ]'

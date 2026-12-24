@@ -1,0 +1,9 @@
+W alpha:0 name=edit active=1 zoom=0
+W alpha:3 name=logs active=0 zoom=0
+W beta two:0 name=bash active=0 zoom=0
+W beta two:1 name=bash active=1 zoom=0
+P alpha:0.0 active=1 dir=@WORK@
+P alpha:0.1 active=0 dir=@WORK@/a dir with spaces
+P alpha:3.0 active=1 dir=/usr
+P beta two:0.0 active=1 dir=/etc
+P beta two:1.0 active=1 dir=/tmp

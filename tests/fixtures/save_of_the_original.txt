@@ -1,0 +1,10 @@
+pane	alpha	0	1	:*	0	vm	:@WORK@	1	bash	:
+pane	alpha	0	1	:*	1	vm	:@WORK@/a\ dir with spaces	0	less	:less /etc/hosts
+pane	alpha	3	0	:	0	vm	:/usr	1	bash	:
+pane	beta two	0	0	:-	0	vm	:/etc	1	bash	:
+pane	beta two	1	1	:*	0	vm	:/tmp	1	bash	:
+window	alpha	0	:edit	1	:*	3d5c,200x49,0,0[200x24,0,0,0,200x24,0,25,1]	off
+window	alpha	3	:logs	0	:	ac9f,200x50,0,0,2	off
+window	beta two	0	:bash	0	:-	b260,80x24,0,0,3	:
+window	beta two	1	:bash	1	:*	b261,80x24,0,0,4	:
+state	alpha	

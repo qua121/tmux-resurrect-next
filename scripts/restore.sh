@@ -53,6 +53,7 @@ read_save() {
 	PATH_SESSION=() PATH_DIR=()
 	COPY_NAME=() COPY_OF=() COPY_LAST=() COPY_ACTIVE=()
 	STATE_SESSION="" STATE_LAST_SESSION=""
+	# shellcheck disable=SC2034 # f9 is the name of the program, f10 its command line
 	while IFS="$u" read -r type f1 f2 f3 f4 f5 f6 f7 f8 f9 f10; do
 		case "$type" in
 			pane)
@@ -221,7 +222,10 @@ restore_panes() {
 			previous="$session$u$window"
 			window_id="$(existing_window "$session" "$window")"
 			pane_id=""
-			[ -n "$window_id" ] && pane_id="$(tmux list-panes -t "$window_id" -F "#{pane_id}" | tail -n 1)"
+			if [ -n "$window_id" ]; then
+				pane_id="$(tmux list-panes -t "$window_id" -F "#{pane_id}" | tail -n 1)"
+				ACTIVE_BEFORE="$ACTIVE_BEFORE $(tmux display-message -p -t "$window_id" "#{pane_id}")"
+			fi
 		fi
 		pane_existed "$session" "$window" "${PANE_INDEX[$i]}" && continue
 		find_pane_start "$session" "$window" "${PANE_INDEX[$i]}"
@@ -286,10 +290,12 @@ restore_windows() {
 }
 
 restore_titles() {
-	local i
+	local i id
 	for ((i = 0; i < ${#PANE_ID[@]}; i++)); do
 		[ -n "${PANE_ID[$i]}" ] && tmux select-pane -t "${PANE_ID[$i]}" -T "$(literal "${PANE_TITLE[$i]}")"
 	done
+	# Before tmux 2.8 that also made the pane the active one.
+	for id in $ACTIVE_BEFORE; do tmux select-pane -t "$id"; done
 }
 
 restore_processes() {
@@ -383,8 +389,7 @@ restore_all() {
 		tmux rename-session -t "$BOOTSTRAP_ID" "__resurrect_$$"
 	fi
 	take_inventory
-	PLACEHOLDERS=""
-	CONTENTS_DIR=""
+	PLACEHOLDERS="" ACTIVE_BEFORE="" CONTENTS_DIR=""
 	# There is one archive, which belongs to the last save.
 	if capture_pane_contents_option_on && [ -f "$(pane_contents_archive_file)" ] && cmp -s "$SAVE_FILE" "$(last_resurrect_file)"; then
 		rm -rf "$RESURRECT_DIR/restore"
