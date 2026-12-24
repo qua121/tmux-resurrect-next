@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+#
+# Saves and restores tmux sessions from a terminal or a script.
+
+usage() {
+	cat <<-'TEXT'
+		Usage: tmux-resurrect [-L socket-name | -S socket-path] COMMAND
+
+		  save                  save all sessions
+		  restore               restore the last save; starts tmux if it is not running
+		  restore SESSION...    restore only these sessions, each from the newest save
+		                        that has it
+		  restore --file FILE   restore an older save
+		  restore --previous    restore the last save from before tmux was restarted
+		  sessions              list the saved sessions
+		  list                  list the saves, newest first
+
+		For example, to start tmux with everything as it was:
+
+		  tmux-resurrect restore && tmux attach
+	TEXT
+}
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do # a link in ~/bin, for example
+	DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+	SOURCE="$(readlink "$SOURCE")"
+	[[ "$SOURCE" == /* ]] || SOURCE="$DIR/$SOURCE"
+done
+CURRENT_DIR="$(cd "$(dirname "$SOURCE")/../scripts" && pwd)"
+
+while getopts "L:S:h" option; do
+	case "$option" in
+		L) export RESURRECT_SOCKET="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$OPTARG" ;;
+		S) export RESURRECT_SOCKET="$OPTARG" ;;
+		h) usage; exit ;;
+		*) usage >&2; exit 2 ;;
+	esac
+done
+shift $((OPTIND - 1))
+
+source "$CURRENT_DIR/variables.sh"
+source "$CURRENT_DIR/helpers.sh"
+OUTPUT="terminal"
+
+is_running() { [ -n "$(tmux list-sessions 2>/dev/null)" ]; }
+
+need_tmux() {
+	is_running && return
+	echo "tmux is not running." >&2
+	exit 1
+}
+
+restore() {
+	local session status=0
+	# This reads the configuration and with it the options of the plugin.
+	is_running || tmux new-session -d -c "$HOME" || exit
+	find_resurrect_dir
+	case "$1" in
+		"") "$CURRENT_DIR/restore.sh" terminal ;;
+		--previous) "$CURRENT_DIR/restore.sh" --file "$(previous_resurrect_file)" terminal ;;
+		--file) "$CURRENT_DIR/restore.sh" --file "$2" terminal ;;
+		-*) usage >&2; exit 2 ;;
+		*)
+			for session; do
+				"$CURRENT_DIR/restore.sh" --session "$session" terminal || status=1
+			done
+			return "$status"
+			;;
+	esac
+}
+
+list_sessions() {
+	local session file windows running
+	running="$NL$(tmux list-sessions -F "#{session_name}" 2>/dev/null)$NL"
+	saved_sessions | while IFS="$u" read -r session file windows; do
+		[[ "$running" == *"$NL$session$NL"* ]] && running_now="running" || running_now=""
+		printf '%s\t%3d windows\t%-7s\t%s\n' "$(time_of "$file")" "$windows" "$running_now" "$session"
+	done
+}
+
+list_saves() {
+	local file last previous mark
+	last="$(target_of "$(last_resurrect_file)")"
+	previous="$(target_of "$(previous_resurrect_file)")"
+	all_resurrect_files | while IFS= read -r file; do
+		mark=""
+		[ "$file" = "$last" ] && mark="last"
+		[ "$file" = "$previous" ] && mark="${mark:+$mark, }previous"
+		awk -v time="$(time_of "$file")" -v mark="$mark" -v file="$file" '
+			BEGIN { FS = "\t" }
+			$1 == "window" { windows++; if (!($2 in seen)) { seen[$2]; sessions++ } }
+			END { printf "%s\t%3d sessions\t%3d windows\t%s\t%s\n", time, sessions, windows, file, mark }
+		' "$file"
+	done
+}
+
+command="$1"
+[ "$#" -gt 0 ] && shift
+case "$command" in
+	save) need_tmux; exec "$CURRENT_DIR/save.sh" terminal ;;
+	restore) restore "$@" ;;
+	sessions) find_resurrect_dir; list_sessions ;;
+	list) find_resurrect_dir; list_saves ;;
+	"" | help | --help) usage ;;
+	*) usage >&2; exit 2 ;;
+esac

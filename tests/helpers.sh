@@ -54,9 +54,14 @@ stop_server() {
 	return 0
 }
 
-# The scripts are started the way a key binding starts them.
-save() { SAVE_OUT="$(tm run-shell "'$PLUGIN_DIR/scripts/save.sh' quiet" 2>&1)"; }
-restore() { RESTORE_OUT="$(tm run-shell "'$PLUGIN_DIR/scripts/restore.sh'" 2>&1)"; }
+# The scripts are started the way a key binding starts them. Whatever they print
+# would cover a pane, so it counts as output.
+run_script() {
+	tm run-shell "$1" 2>&1
+	tm list-panes -a -F '#{pane_in_mode} #{pane_id}' 2>/dev/null | grep -q '^1' && echo "(something covers a pane)"
+}
+save() { SAVE_OUT="$(run_script "'$PLUGIN_DIR/scripts/save.sh' quiet")"; }
+restore() { RESTORE_OUT="$(run_script "'$PLUGIN_DIR/scripts/restore.sh'")"; }
 
 # Ends the server and starts a new one, as a reboot does. The new server has one
 # fresh session, called 0 unless arguments say otherwise.

@@ -1,287 +1,219 @@
 #!/usr/bin/env bash
+#
+# Saves the sessions, windows and panes of the tmux server.
+#
+# Usage: save.sh [quiet|terminal]
+#   quiet     print nothing
+#   terminal  print messages to the terminal instead of the status line
 
-CURRENT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+CURRENT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 source "$CURRENT_DIR/variables.sh"
 source "$CURRENT_DIR/helpers.sh"
+source "$CURRENT_DIR/pane_commands.sh"
 source "$CURRENT_DIR/spinner_helpers.sh"
 
-# delimiters
-d=$'\t'
-delimiter=$'\t'
+OUTPUT="$1"
 
-# if "quiet" script produces no output
-SCRIPT_OUTPUT="$1"
-
-grouped_sessions_format() {
-	local format
-	format+="#{session_grouped}"
-	format+="${delimiter}"
-	format+="#{session_group}"
-	format+="${delimiter}"
-	format+="#{session_id}"
-	format+="${delimiter}"
-	format+="#{session_name}"
-	echo "$format"
+# Everything there is to know about the panes, in one call, so that all lines of
+# a save belong together. The title comes last because a program can put anything
+# into it.
+list_panes() {
+	local field format=""
+	for field in session_id session_name session_group session_path \
+		window_id window_index window_name window_active window_flags window_layout automatic-rename \
+		pane_index pane_active pane_pid pane_id history_size cursor_y pane_height pane_current_command pane_current_path pane_title; do
+		format="$format${format:+$d}#{$field}"
+	done
+	query list-panes -a -F "$format"
 }
 
-pane_format() {
-	local format
-	format+="pane"
-	format+="${delimiter}"
-	format+="#{session_name}"
-	format+="${delimiter}"
-	format+="#{window_index}"
-	format+="${delimiter}"
-	format+="#{window_active}"
-	format+="${delimiter}"
-	format+=":#{window_flags}"
-	format+="${delimiter}"
-	format+="#{pane_index}"
-	format+="${delimiter}"
-	format+="#{pane_title}"
-	format+="${delimiter}"
-	format+=":#{pane_current_path}"
-	format+="${delimiter}"
-	format+="#{pane_active}"
-	format+="${delimiter}"
-	format+="#{pane_current_command}"
-	format+="${delimiter}"
-	format+="#{pane_pid}"
-	format+="${delimiter}"
-	format+="#{history_size}"
-	echo "$format"
+# Turns the output of list_panes into the lines of a save file. The format is the
+# one of the original tmux-resurrect, which can read these files as well:
+#
+#   grouped_session  name  original  :alternate window  :active window
+#   pane     session  window  active  :flags  index  title  :directory  active  command  :command line
+#   window   session  window  :name  active  :flags  layout  automatic-rename or ":"
+#   session  name  :directory for new windows          (the original skips these)
+write_layout() {
+	awk -v u="$u" -v d="$d" -v global_rename="$1" '
+		BEGIN { FS = u }
+		commands { command[$1] = $2; next }
+		{
+			gsub(/\t/, " ")
+			line[++lines] = $0
+			id = substr($1, 2) + 0
+			if (!(id in name)) {
+				name[id] = $2; group[id] = $3; path[id] = $4
+				# sessions in the order they were created, which tmux shows them in
+				for (i = sessions++; i > 0 && order[i] > id; i--) order[i + 1] = order[i]
+				order[i + 1] = id
+				if ($3 != "" && (!($3 in original) || id < original[$3])) original[$3] = id
+			}
+			if ($9 ~ /\*/) active_window[id] = $6
+			if ($9 ~ /-/) alternate_window[id] = $6
+		}
+		function escaped(text,   out, i) {
+			while ((i = index(text, "\\")) > 0) { out = out substr(text, 1, i) "\\"; text = substr(text, i + 1) }
+			return out text
+		}
+		END {
+			for (s = 1; s <= sessions; s++) {
+				id = order[s]
+				if (group[id] != "" && original[group[id]] != id) {
+					copy[id] = 1
+					print "grouped_session" d name[id] d name[original[group[id]]] d ":" alternate_window[id] d ":" active_window[id]
+				}
+			}
+			for (s = 1; s <= sessions; s++) {
+				id = order[s]
+				if (id in copy) continue
+				windows = windows "session" d name[id] d ":" escaped(path[id]) "\n"
+				last_window = ""
+				for (i = 1; i <= lines; i++) {
+					n = split(line[i], f, FS)
+					if (substr(f[1], 2) + 0 != id) continue
+					title = f[21]
+					for (j = 22; j <= n; j++) title = title " " f[j]
+					# the original loses its place in the line when a field is empty
+					if (title == "") title = " "
+					print "pane" d f[2] d f[6] d f[8] d ":" f[9] d f[12] d title d ":" escaped(f[20]) d f[13] d f[19] d ":" command[f[14]]
+					if (f[5] != last_window) {
+						last_window = f[5]
+						rename = (f[11] == global_rename) ? ":" : (f[11] == "1" || f[11] == "on") ? "on" : "off"
+						windows = windows "window" d f[2] d f[6] d ":" f[7] d f[8] d ":" f[9] d f[10] d rename "\n"
+					}
+				}
+			}
+			printf "%s", windows
+		}
+	' commands=1 <(printf '%s\n' "$COMMANDS") commands=0 <(printf '%s\n' "$PANES")
 }
 
-window_format() {
-	local format
-	format+="window"
-	format+="${delimiter}"
-	format+="#{session_name}"
-	format+="${delimiter}"
-	format+="#{window_index}"
-	format+="${delimiter}"
-	format+=":#{window_name}"
-	format+="${delimiter}"
-	format+="#{window_active}"
-	format+="${delimiter}"
-	format+=":#{window_flags}"
-	format+="${delimiter}"
-	format+="#{window_layout}"
-	echo "$format"
+write_state() { query display-message -p "state${d}#{client_session}${d}#{client_last_session}" | tr "$u" "$d"; }
+
+# The effective value of automatic-rename as list_panes prints it, for a window
+# that has no value of its own.
+global_automatic_rename() {
+	case "$(tmux show-window-options -gv automatic-rename 2>/dev/null)" in
+		on) echo 1 ;;
+		*) echo 0 ;;
+	esac
 }
 
-state_format() {
-	local format
-	format+="state"
-	format+="${delimiter}"
-	format+="#{client_session}"
-	format+="${delimiter}"
-	format+="#{client_last_session}"
-	echo "$format"
+# A new file name. Two saves within a second get different names.
+new_resurrect_file() {
+	local base file n=2
+	base="$RESURRECT_DIR/${RESURRECT_FILE_PREFIX}_$(date +"%Y%m%dT%H%M%S")"
+	file="$base.$RESURRECT_FILE_EXTENSION"
+	while [ -e "$file" ]; do
+		file="${base}_$n.$RESURRECT_FILE_EXTENSION"
+		n=$((n + 1))
+	done
+	printf '%s' "$file"
 }
 
-dump_panes_raw() {
-	tmux list-panes -a -F "$(pane_format)"
+# --- pane contents ---
+
+pane_has_any_content() { # PANE ID, HISTORY SIZE, CURSOR ROW
+	[ "$2" -gt 0 ] || [ "$3" -gt 0 ] ||
+		[ "$(tmux capture-pane -pJ -t "$1" | grep -c .)" -gt 1 ]
 }
 
-dump_windows_raw(){
-	tmux list-windows -a -F "$(window_format)"
+# Is the cursor on the last line that has text, as it is at a prompt?
+cursor_is_on_last_line() { # PANE ID, CURSOR ROW, HEIGHT
+	[ "$(($2 + 1))" -ge "$3" ] || ! tmux capture-pane -p -S "$(($2 + 1))" -t "$1" | grep -q '[^ ]'
 }
 
-toggle_window_zoom() {
-	local target="$1"
-	tmux resize-pane -Z -t "$target"
+capture_pane() { # PANE ID, START LINE, LINES TO LEAVE OUT AT THE END
+	tmux capture-pane -epJ -S "$2" -t "$1" |
+		awk -v leave_out="$3" '
+			{ line[NR] = $0 }
+			END {
+				last = NR
+				while (last > 0 && line[last] == "") last--
+				if (leave_out) for (last--; last > 0 && line[last] == "";) last--
+				for (i = 1; i <= last; i++) print line[i]
+			}
+		'
 }
 
-_save_command_strategy_file() {
-	local save_command_strategy="$(get_tmux_option "$save_command_strategy_option" "$default_save_command_strategy")"
-	local strategy_file="$CURRENT_DIR/../save_command_strategies/${save_command_strategy}.sh"
-	local default_strategy_file="$CURRENT_DIR/../save_command_strategies/${default_save_command_strategy}.sh"
-	if [ -e "$strategy_file" ]; then # strategy file exists?
-		echo "$strategy_file"
-	else
-		echo "$default_strategy_file"
-	fi
-}
-
-pane_full_command() {
-	local pane_pid="$1"
-	local strategy_file="$(_save_command_strategy_file)"
-	# execute strategy script to get pane full command
-	$strategy_file "$pane_pid"
-}
-
-number_nonempty_lines_on_screen() {
-	local pane_id="$1"
-	tmux capture-pane -pJ -t "$pane_id" |
-		sed '/^$/d' |
-		wc -l |
-		sed 's/ //g'
-}
-
-# tests if there was any command output in the current pane
-pane_has_any_content() {
-	local pane_id="$1"
-	local history_size="$(tmux display -p -t "$pane_id" -F "#{history_size}")"
-	local cursor_y="$(tmux display -p -t "$pane_id" -F "#{cursor_y}")"
-	# doing "cheap" tests first
-	[ "$history_size" -gt 0 ] || # history has any content?
-		[ "$cursor_y" -gt 0 ] || # cursor not in first line?
-		[ "$(number_nonempty_lines_on_screen "$pane_id")" -gt 1 ]
-}
-
-capture_pane_contents() {
-	local pane_id="$1"
-	local start_line="-$2"
-	local pane_contents_area="$3"
-	if pane_has_any_content "$pane_id"; then
-		if [ "$pane_contents_area" = "visible" ]; then
-			start_line="0"
+save_pane_contents() {
+	local session window_index pane_index pid pane_id history_size cursor_y height
+	local start="-" prompt dir="$RESURRECT_DIR/save" archive
+	[ "$(get_tmux_option "$pane_contents_area_option" "$default_pane_contents_area")" = "visible" ] && start="0"
+	rm -rf "$dir"
+	mkdir -p "$dir/pane_contents"
+	while IFS="$u" read -r session window_index pane_index pid pane_id history_size cursor_y height; do
+		pane_has_any_content "$pane_id" "$history_size" "$cursor_y" || continue
+		# A shell that waits for a command prints a new prompt when it is restored.
+		prompt=""
+		if [[ "$NL$COMMANDS" != *"$NL$pid$u"* ]] && cursor_is_on_last_line "$pane_id" "$cursor_y" "$height"; then
+			prompt=1
 		fi
-		# the printf hack below removes *trailing* empty lines
-		printf '%s\n' "$(tmux capture-pane -epJ -S "$start_line" -t "$pane_id")" > "$(pane_contents_file "save" "$pane_id")"
-	fi
+		capture_pane "$pane_id" "$start" "$prompt" > "$dir/pane_contents/$(pane_contents_name "$session" "$window_index" "$pane_index")"
+	done < <(printf '%s\n' "$PANES" | awk -v u="$u" 'BEGIN { FS = OFS = u } { print $2, $6, $12, $14, $15, $16, $17, $18 }')
+	archive="$(pane_contents_archive_file)"
+	tar cf - -C "$dir" ./pane_contents/ | gzip > "$archive.new" && mv -f "$archive.new" "$archive"
+	rm -rf "$dir"
 }
 
-get_active_window_index() {
-	local session_name="$1"
-	tmux list-windows -t "$session_name" -F "#{window_flags} #{window_index}" |
-		awk '$1 ~ /\*/ { print $2; }'
-}
+# --- finishing ---
 
-get_alternate_window_index() {
-	local session_name="$1"
-	tmux list-windows -t "$session_name" -F "#{window_flags} #{window_index}" |
-		awk '$1 ~ /-/ { print $2; }'
-}
-
-dump_grouped_sessions() {
-	local current_session_group=""
-	local original_session
-	tmux list-sessions -F "$(grouped_sessions_format)" |
-		grep "^1" |
-		cut -c 3- |
-		sort |
-		while IFS=$d read session_group session_id session_name; do
-			if [ "$session_group" != "$current_session_group" ]; then
-				# this session is the original/first session in the group
-				original_session="$session_name"
-				current_session_group="$session_group"
-			else
-				# this session "points" to the original session
-				active_window_index="$(get_active_window_index "$session_name")"
-				alternate_window_index="$(get_alternate_window_index "$session_name")"
-				echo "grouped_session${d}${session_name}${d}${original_session}${d}:${alternate_window_index}${d}:${active_window_index}"
-			fi
-		done
-}
-
-fetch_and_dump_grouped_sessions(){
-	local grouped_sessions_dump="$(dump_grouped_sessions)"
-	get_grouped_sessions "$grouped_sessions_dump"
-	if [ -n "$grouped_sessions_dump" ]; then
-		echo "$grouped_sessions_dump"
-	fi
-}
-
-# translates pane pid to process command running inside a pane
-dump_panes() {
-	local full_command
-	dump_panes_raw |
-		while IFS=$d read line_type session_name window_number window_active window_flags pane_index pane_title dir pane_active pane_command pane_pid history_size; do
-			# not saving panes from grouped sessions
-			if is_session_grouped "$session_name"; then
-				continue
-			fi
-			full_command="$(pane_full_command $pane_pid)"
-			dir=$(echo $dir | sed 's/ /\\ /') # escape all spaces in directory path
-			echo "${line_type}${d}${session_name}${d}${window_number}${d}${window_active}${d}${window_flags}${d}${pane_index}${d}${pane_title}${d}${dir}${d}${pane_active}${d}${pane_command}${d}:${full_command}"
-		done
-}
-
-dump_windows() {
-	dump_windows_raw |
-		while IFS=$d read line_type session_name window_index window_name window_active window_flags window_layout; do
-			# not saving windows from grouped sessions
-			if is_session_grouped "$session_name"; then
-				continue
-			fi
-			automatic_rename="$(tmux show-window-options -vt "${session_name}:${window_index}" automatic-rename)"
-			# If the option was unset, use ":" as a placeholder.
-			[ -z "${automatic_rename}" ] && automatic_rename=":"
-			echo "${line_type}${d}${session_name}${d}${window_index}${d}${window_name}${d}${window_active}${d}${window_flags}${d}${window_layout}${d}${automatic_rename}"
-		done
-}
-
-dump_state() {
-	tmux display-message -p "$(state_format)"
-}
-
-dump_pane_contents() {
-	local pane_contents_area="$(get_tmux_option "$pane_contents_area_option" "$default_pane_contents_area")"
-	dump_panes_raw |
-		while IFS=$d read line_type session_name window_number window_active window_flags pane_index pane_title dir pane_active pane_command pane_pid history_size; do
-			capture_pane_contents "${session_name}:${window_number}.${pane_index}" "$history_size" "$pane_contents_area"
-		done
-}
-
+# Deletes old saves, but never the five newest ones or those that have a name.
 remove_old_backups() {
-	# remove resurrect files older than 30 days (default), but keep at least 5 copies of backup.
-	local delete_after="$(get_tmux_option "$delete_backup_after_option" "$default_delete_backup_after")"
-	local -a files
-	files=($(ls -t $(resurrect_dir)/${RESURRECT_FILE_PREFIX}_*.${RESURRECT_FILE_EXTENSION} | tail -n +6))
-	[[ ${#files[@]} -eq 0 ]] ||
-		find "${files[@]}" -type f -mtime "+${delete_after}" -exec rm -v "{}" \; > /dev/null
+	local days keep file
+	days="$(get_tmux_option "$delete_backup_after_option" "$default_delete_backup_after")"
+	keep="$NL$(all_resurrect_files | head -n 5)$NL$(target_of "$(last_resurrect_file)")$NL$(target_of "$(previous_resurrect_file)")$NL"
+	find "$RESURRECT_DIR/" -maxdepth 1 -type f -name "${RESURRECT_FILE_PREFIX}_*.$RESURRECT_FILE_EXTENSION" -mtime "+$days" |
+		while IFS= read -r file; do
+			[[ "$keep" == *"$NL$RESURRECT_DIR/${file##*/}$NL"* ]] || rm -f "$file"
+		done
 }
 
 save_all() {
-	local resurrect_file_path="$(resurrect_file_path)"
-	local last_resurrect_file="$(last_resurrect_file)"
-	mkdir -p "$(resurrect_dir)"
+	local file last
+	last="$(last_resurrect_file)"
 	execute_hook "pre-save-all"
-	fetch_and_dump_grouped_sessions > "$resurrect_file_path"
-	dump_panes   >> "$resurrect_file_path"
-	dump_windows >> "$resurrect_file_path"
-	dump_state   >> "$resurrect_file_path"
-	execute_hook "post-save-layout" "$resurrect_file_path"
-	# Don't clobber "last" with a paneless dump (can happen
-	# mid-boot/shutdown), since restore of an empty file kills session
-	if ! \grep -q '^pane' "$resurrect_file_path"; then
-		rm -f "$resurrect_file_path"
-		return
+	PANES="$(list_panes)"
+	[ -n "$PANES" ] || { say "Nothing saved: tmux did not answer."; return 1; }
+	COMMANDS="$(printf '%s\n' "$PANES" | awk -F "$u" '{ print $14 }' | pane_commands)"
+	file="$(new_resurrect_file)"
+	if ! { write_layout "$(global_automatic_rename)" && write_state; } > "$file" || ! has_panes "$file"; then
+		# The disk is full, for example. The last save stays as it is.
+		rm -f "$file"
+		say "Nothing saved: could not write to $RESURRECT_DIR."
+		return 1
 	fi
-	if files_differ "$resurrect_file_path" "$last_resurrect_file"; then
-		ln -fs "$(basename "$resurrect_file_path")" "$last_resurrect_file"
-	elif [ "$(readlink "$last_resurrect_file")" != "$(basename "$resurrect_file_path")" ]; then
-		# A second save within the same second rewrites the file "last"
-		# already points to; removing it would leave "last" dangling.
-		rm "$resurrect_file_path"
-	fi
-	if capture_pane_contents_option_on; then
-		mkdir -p "$(pane_contents_dir "save")"
-		dump_pane_contents
-		pane_contents_create_archive
-		rm "$(pane_contents_dir "save")"/*
+	execute_hook "post-save-layout" "$file"
+	capture_pane_contents_option_on && save_pane_contents
+	if cmp -s "$file" "$last"; then
+		rm -f "$file"
+	else
+		point_to "$last" "$file"
 	fi
 	remove_old_backups
+	tmux set-option -gq "$last_save_time_option" "$(date +%s)"
 	execute_hook "post-save-all"
 }
 
-show_output() {
-	[ "$SCRIPT_OUTPUT" != "quiet" ]
-}
-
 main() {
-	if supported_tmux_version_ok; then
-		if show_output; then
-			start_spinner "Saving..." "Tmux environment saved!"
-		fi
-		save_all
-		if show_output; then
-			stop_spinner
-			display_message "Tmux environment saved!"
-		fi
+	supported_tmux_version_ok || return 1
+	find_resurrect_dir
+	if ! mkdir -p "$RESURRECT_DIR" || [ ! -w "$RESURRECT_DIR" ]; then
+		say "Not saved: cannot write to $RESURRECT_DIR."
+		return 1
 	fi
+	keep_errors_in "save.log"
+	if ! lock 10; then
+		say "Not saved: another save or restore is still running."
+		return 1
+	fi
+	trap 'stop_spinner; unlock' EXIT
+	start_spinner "Saving..."
+	save_all || return 1
+	stop_spinner
+	say "Tmux environment saved!"
 }
 main
+finish "$?"

@@ -1,387 +1,443 @@
 #!/usr/bin/env bash
+#
+# Restores sessions, windows and panes from a save.
+#
+# Usage: restore.sh [--session NAME] [--file FILE] [quiet|terminal]
+#   --session NAME  restore only this session, from the newest save that has it
+#   --file FILE     restore from this save instead of the last one
+#   quiet, terminal as for save.sh
+#
+# What already exists is left alone: running this twice changes nothing.
 
-CURRENT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+CURRENT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 source "$CURRENT_DIR/variables.sh"
 source "$CURRENT_DIR/helpers.sh"
+source "$CURRENT_DIR/pane_commands.sh"
 source "$CURRENT_DIR/process_restore_helpers.sh"
 source "$CURRENT_DIR/spinner_helpers.sh"
 
-# delimiter
-d=$'\t'
+SAVE_FILE=""
+ONLY=""
+OUTPUT=""
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		--session) ONLY="$2"; shift ;;
+		--file) SAVE_FILE="$2"; shift ;;
+		*) OUTPUT="$1" ;;
+	esac
+	shift
+done
 
-# Global variable.
-# Used during the restore: if a pane already exists from before, it is
-# saved in the array in this variable. Later, process running in existing pane
-# is also not restored. That makes the restoration process more idempotent.
-EXISTING_PANES_VAR=""
+# Windows are created next to this one, which keeps a new session alive until
+# they are there.
+PLACEHOLDER_INDEX=99999
 
-RESTORING_FROM_SCRATCH="false"
+# --- reading the save ------------------------------------------------------
 
-RESTORE_PANE_CONTENTS="false"
+is_wanted() { [ -z "$ONLY" ] || [ "$1" = "$ONLY" ]; } # SESSION
 
-is_line_type() {
-	local line_type="$1"
-	local line="$2"
-	echo "$line" |
-		\grep -q "^$line_type"
+# Undoes the escaping of directories. The original escapes spaces, too.
+unescape() {
+	case "$1" in
+		*\\*) printf '%s' "$1" | sed 's/\\\(.\)/\1/g' ;;
+		*) printf '%s' "$1" ;;
+	esac
 }
 
-check_saved_session_exists() {
-	local resurrect_file="$(last_resurrect_file)"
-	if [ ! -f $resurrect_file ]; then
-		display_message "Tmux resurrect file not found!"
-		return 1
-	fi
-	# Refuse to restore a paneless file; restoring nothing kills session 0 and exits.
-	if ! \grep -q '^pane' "$resurrect_file"; then
-		display_message "Tmux resurrect file is empty, not restoring!"
-		return 1
-	fi
+# Reads the save into arrays: one element per pane, window and session.
+read_save() {
+	local type f1 f2 f3 f4 f5 f6 f7 f8 f9 f10
+	PANE_SESSION=() PANE_WINDOW=() PANE_INDEX=() PANE_TITLE=() PANE_DIR=() PANE_ACTIVE=() PANE_COMMAND=() PANE_ID=()
+	WINDOW_SESSION=() WINDOW_INDEX=() WINDOW_NAME=() WINDOW_FLAGS=() WINDOW_LAYOUT=() WINDOW_RENAME=() WINDOW_ID=()
+	PATH_SESSION=() PATH_DIR=()
+	COPY_NAME=() COPY_OF=() COPY_LAST=() COPY_ACTIVE=()
+	STATE_SESSION="" STATE_LAST_SESSION=""
+	while IFS="$u" read -r type f1 f2 f3 f4 f5 f6 f7 f8 f9 f10; do
+		case "$type" in
+			pane)
+				is_wanted "$f1" || continue
+				if [[ "$f6" == :* ]] && [[ "$f7" == [01] ]]; then
+					# The original lost its place at an empty title. The directory is
+					# still there, the command is not.
+					f10="" f8="$f7" f7="$f6" f6=""
+				fi
+				PANE_SESSION+=("$f1") PANE_WINDOW+=("$f2") PANE_INDEX+=("$f5") PANE_TITLE+=("$f6")
+				PANE_DIR+=("$(unescape "${f7#:}")") PANE_ACTIVE+=("$f8") PANE_COMMAND+=("${f10#:}") PANE_ID+=("")
+				;;
+			window)
+				is_wanted "$f1" || continue
+				WINDOW_SESSION+=("$f1") WINDOW_INDEX+=("$f2") WINDOW_NAME+=("${f3#:}") WINDOW_FLAGS+=("${f5#:}")
+				WINDOW_LAYOUT+=("$f6") WINDOW_RENAME+=("${f7:-:}") WINDOW_ID+=("")
+				;;
+			session)
+				PATH_SESSION+=("$f1") PATH_DIR+=("$(unescape "${f2#:}")")
+				;;
+			grouped_session)
+				is_wanted "$f1" || continue
+				COPY_NAME+=("$f1") COPY_OF+=("$f2") COPY_LAST+=("${f3#:}") COPY_ACTIVE+=("${f4#:}")
+				;;
+			state)
+				STATE_SESSION="$f1" STATE_LAST_SESSION="$f2"
+				;;
+		esac
+	done < <(tr "$d" "$u" < "$1")
 }
 
-pane_exists() {
-	local session_name="$1"
-	local window_number="$2"
-	local pane_index="$3"
-	tmux list-panes -t "${session_name}:${window_number}" -F "#{pane_index}" 2>/dev/null |
-		\grep -q "^$pane_index$"
+# --- what is there already -------------------------------------------------
+
+take_inventory() {
+	EXISTING_PANES="$NL$(query list-panes -a -F "#{session_name}$d#{window_index}$d#{pane_index}")$NL"
+	EXISTING_WINDOWS="$NL$(query list-windows -a -F "#{session_name}$d#{window_index}$d#{window_id}")$NL"
+	SESSIONS="$NL$(query list-sessions -F "#{session_name}$d#{session_id}")$NL"
+	NEW_SESSIONS="$NL"
 }
 
-register_existing_pane() {
-	local session_name="$1"
-	local window_number="$2"
-	local pane_index="$3"
-	local pane_custom_id="${session_name}:${window_number}:${pane_index}"
-	local delimiter=$'\t'
-	EXISTING_PANES_VAR="${EXISTING_PANES_VAR}${delimiter}${pane_custom_id}"
+pane_existed() { [[ "$EXISTING_PANES" == *"$NL$1$u$2$u$3$NL"* ]]; }
+
+# Prints the id of a window that was there before the restore.
+existing_window() { # SESSION, WINDOW INDEX
+	local rest="${EXISTING_WINDOWS#*"$NL$1$u$2$u"}"
+	[ "$rest" != "$EXISTING_WINDOWS" ] && printf '%s' "${rest%%"$NL"*}"
 }
 
-is_pane_registered_as_existing() {
-	local session_name="$1"
-	local window_number="$2"
-	local pane_index="$3"
-	local pane_custom_id="${session_name}:${window_number}:${pane_index}"
-	[[ "$EXISTING_PANES_VAR" =~ "$pane_custom_id" ]]
+session_id() { # NAME
+	local rest="${SESSIONS#*"$NL$1$u"}"
+	[ "$rest" != "$SESSIONS" ] && printf '%s' "${rest%%"$NL"*}"
 }
 
-restore_from_scratch_true() {
-	RESTORING_FROM_SCRATCH="true"
-}
+is_new_session() { [[ "$NEW_SESSIONS" == *"$NL$1$NL"* ]]; }
 
-is_restoring_from_scratch() {
-	[ "$RESTORING_FROM_SCRATCH" == "true" ]
-}
-
-restore_pane_contents_true() {
-	RESTORE_PANE_CONTENTS="true"
-}
-
-is_restoring_pane_contents() {
-	[ "$RESTORE_PANE_CONTENTS" == "true" ]
-}
-
-restored_session_0_true() {
-	RESTORED_SESSION_0="true"
-}
-
-has_restored_session_0() {
-	[ "$RESTORED_SESSION_0" == "true" ]
-}
-
-window_exists() {
-	local session_name="$1"
-	local window_number="$2"
-	tmux list-windows -t "$session_name" -F "#{window_index}" 2>/dev/null |
-		\grep -q "^$window_number$"
-}
-
-session_exists() {
-	local session_name="$1"
-	tmux has-session -t "$session_name" 2>/dev/null
-}
-
-first_window_num() {
-	tmux show -gv base-index
-}
-
-tmux_socket() {
-	echo $TMUX | cut -d',' -f1
-}
-
-# Tmux option stored in a global variable so that we don't have to "ask"
-# tmux server each time.
-cache_tmux_default_command() {
-	local default_shell="$(get_tmux_option "default-shell" "")"
-	local opt=""
-	local available_shells=(zsh bash)
-    if [[ " ${available_shells[*]} " =~ " $(basename "$default_shell") " ]]; then
-		opt="-l "
-	fi
-	export TMUX_DEFAULT_COMMAND="$(get_tmux_option "default-command" "$opt$default_shell")"
-}
-
-tmux_default_command() {
-	echo "$TMUX_DEFAULT_COMMAND"
-}
-
-pane_creation_command() {
-	local pane_content_file="$(pane_contents_file "restore" "${1}:${2}.${3}")"
-	echo "cat '$pane_content_file'; rm -f '$pane_content_file'; exec $(tmux_default_command)"
-}
-
-new_window() {
-	local session_name="$1"
-	local window_number="$2"
-	local dir="$3"
-	local pane_index="$4"
-	local pane_id="${session_name}:${window_number}.${pane_index}"
-	dir="${dir/#\~/$HOME}"
-	if is_restoring_pane_contents && pane_contents_file_exists "$pane_id"; then
-		local pane_creation_command="$(pane_creation_command "$session_name" "$window_number" "$pane_index")"
-		tmux new-window -d -t "${session_name}:${window_number}" -c "$dir" "$pane_creation_command"
-	else
-		tmux new-window -d -t "${session_name}:${window_number}" -c "$dir"
+# A server that was just started has a single pane with nothing but a shell in
+# it. Its session makes room for the saved ones.
+find_bootstrap_session() {
+	local count pane pid
+	BOOTSTRAP_ID="" BOOTSTRAP_NAME=""
+	[ -z "$(get_tmux_option "$overwrite_option" "")" ] || return
+	[ -z "$ONLY" ] || return
+	count="$(tmux list-panes -a | wc -l)"
+	[ "$count" -eq 1 ] || return
+	IFS="$u" read -r BOOTSTRAP_ID BOOTSTRAP_NAME pane pid < <(
+		query list-panes -a -F "#{session_id}$d#{session_name}$d#{pane_id}$d#{pane_pid}")
+	# Is something running in it? This script may be, when it was started there.
+	if [ "$TMUX_PANE" != "$pane" ] && [ -n "$(echo "$pid" | select_processes)" ]; then
+		BOOTSTRAP_ID="" BOOTSTRAP_NAME=""
 	fi
 }
 
-new_session() {
-	local session_name="$1"
-	local window_number="$2"
-	local dir="$3"
-	local pane_index="$4"
-	local pane_id="${session_name}:${window_number}.${pane_index}"
-	if is_restoring_pane_contents && pane_contents_file_exists "$pane_id"; then
-		local pane_creation_command="$(pane_creation_command "$session_name" "$window_number" "$pane_index")"
-		TMUX="" tmux -S "$(tmux_socket)" new-session -d -s "$session_name" -c "$dir" "$pane_creation_command"
-	else
-		TMUX="" tmux -S "$(tmux_socket)" new-session -d -s "$session_name" -c "$dir"
-	fi
-	# change first window number if necessary
-	local created_window_num="$(first_window_num)"
-	if [ $created_window_num -ne $window_number ]; then
-		tmux move-window -s "${session_name}:${created_window_num}" -t "${session_name}:${window_number}"
-	fi
+is_saved_session() {
+	local name
+	for name in "${PANE_SESSION[@]}"; do [ "$name" = "$1" ] && return 0; done
+	return 1
 }
 
-new_pane() {
-	local session_name="$1"
-	local window_number="$2"
-	local dir="$3"
-	local pane_index="$4"
-	local pane_id="${session_name}:${window_number}.${pane_index}"
-	if is_restoring_pane_contents && pane_contents_file_exists "$pane_id"; then
-		local pane_creation_command="$(pane_creation_command "$session_name" "$window_number" "$pane_index")"
-		tmux split-window -t "${session_name}:${window_number}" -c "$dir" "$pane_creation_command"
-	else
-		tmux split-window -t "${session_name}:${window_number}" -c "$dir"
-	fi
-	# minimize window so more panes can fit
-	tmux resize-pane -t "${session_name}:${window_number}" -U "999"
+# --- names ---
+
+# Some versions of tmux store "\" as "\\" and "$" as "\$" in names. A saved name
+# is already in that form and would get longer with every restore.
+fix_name() { # session|window, ID, SAVED NAME
+	[[ "$3" == *\\* ]] || return
+	[ "$(query display-message -p -t "$2" "#{$1_name}")" = "$3" ] ||
+		tmux "rename-$1" -t "$2" -- "$(literal "$(printf '%s' "$3" | sed 's/\\\([\\$]\)/\1/g')")"
 }
 
-restore_pane() {
-	local pane="$1"
-	while IFS=$d read line_type session_name window_number window_active window_flags pane_index pane_title dir pane_active pane_command pane_full_command; do
-		dir="$(remove_first_char "$dir")"
-		pane_full_command="$(remove_first_char "$pane_full_command")"
-		if [ "$session_name" == "0" ]; then
-			restored_session_0_true
+# --- creating sessions, windows and panes ----------------------------------
+
+# Sets PANE_START to the command that shows the saved contents of a pane and then
+# becomes its shell, or to nothing when there are no contents.
+find_pane_start() { # SESSION, WINDOW INDEX, PANE INDEX
+	local file
+	PANE_START=""
+	[ -n "$CONTENTS_DIR" ] || return
+	file="$CONTENTS_DIR/$(pane_contents_name "$1" "$2" "$3")"
+	[ -f "$file" ] || return
+	file="'$(replace_all "$file" "'" "'\\''")'"
+	PANE_START="cat $file; rm -f $file; exec $SHELL_COMMAND"
+}
+
+# The command tmux runs in a new pane: default-command, or a login shell.
+find_shell_command() {
+	local shell
+	SHELL_COMMAND="$(get_tmux_option "default-command" "")"
+	[ -n "$SHELL_COMMAND" ] && return
+	shell="$(get_tmux_option "default-shell" "/bin/sh")"
+	case "${shell##*/}" in
+		bash | zsh) SHELL_COMMAND="-l $shell" ;; # "exec -l" of these two shells
+		*) SHELL_COMMAND="$shell -l" ;;
+	esac
+}
+
+saved_path_of() { # SESSION
+	local i
+	for ((i = 0; i < ${#PATH_SESSION[@]}; i++)); do
+		[ "${PATH_SESSION[$i]}" = "$1" ] && { printf '%s' "${PATH_DIR[$i]}"; return; }
+	done
+}
+
+new_session() { # NAME, DIRECTORY, SIZE
+	tmux new-session -d -P -F "#{session_id} #{window_id}" -s "$(literal "$1")" \
+		-c "$(literal "$2")" -x "${3%x*}" -y "${3#*x}" cat
+}
+
+create_session() { # NAME, LAYOUT OF ITS FIRST WINDOW
+	local path size ids regex='^[0-9]+x[0-9]+$'
+	path="$(saved_path_of "$1")"
+	size="${2#*,}" size="${size%%,*}" # "b25d,200x50,0,0..." -> "200x50"
+	[[ "$size" =~ $regex ]] || size="80x24"
+	# Before tmux 3.7 a session name could not contain "." or ":".
+	ids="$(new_session "$1" "${path:-$HOME}" "$size" || new_session "${1//[.:]/_}" "${path:-$HOME}" "$size")"
+	[ -n "$ids" ] || return
+	fix_name session "${ids%% *}" "$1"
+	tmux move-window -s "${ids#* }" -t "${ids%% *}:$PLACEHOLDER_INDEX"
+	SESSIONS="$SESSIONS$1$u${ids%% *}$NL"
+	NEW_SESSIONS="$NEW_SESSIONS$1$NL"
+	PLACEHOLDERS="$PLACEHOLDERS $ids"
+}
+
+# Sets NEW_IDS to "PANE_ID WINDOW_ID".
+create_window() { # SESSION ID, WINDOW INDEX, DIRECTORY, START COMMAND
+	NEW_IDS="$(tmux new-window -d -P -F "#{pane_id} #{window_id}" -t "$1:$2" -c "$(literal "$3")" ${4:+"$4"})"
+}
+
+create_pane() { # PANE ID TO SPLIT, DIRECTORY, START COMMAND
+	NEW_IDS="$(tmux split-window -d -P -F "#{pane_id} #{window_id}" -t "$1" -c "$(literal "$2")" ${3:+"$3"})" || return
+	# so that there is space for the next one
+	tmux select-layout -t "${NEW_IDS#* }" tiled >/dev/null
+}
+
+layout_of() { # SESSION, WINDOW INDEX
+	local i
+	for ((i = 0; i < ${#WINDOW_ID[@]}; i++)); do
+		[ "${WINDOW_SESSION[$i]}" = "$1" ] && [ "${WINDOW_INDEX[$i]}" = "$2" ] && { printf '%s' "${WINDOW_LAYOUT[$i]}"; return; }
+	done
+}
+
+restore_panes() {
+	local i session window dir window_id="" pane_id="" previous=""
+	for ((i = 0; i < ${#PANE_ID[@]}; i++)); do
+		session="${PANE_SESSION[$i]}" window="${PANE_WINDOW[$i]}" dir="${PANE_DIR[$i]}"
+		dir="${dir/#\~/$HOME}"
+		if [ "$session$u$window" != "$previous" ]; then
+			previous="$session$u$window"
+			window_id="$(existing_window "$session" "$window")"
+			pane_id=""
+			[ -n "$window_id" ] && pane_id="$(tmux list-panes -t "$window_id" -F "#{pane_id}" | tail -n 1)"
 		fi
-		if pane_exists "$session_name" "$window_number" "$pane_index"; then
-			if is_restoring_from_scratch; then
-				# overwrite the pane
-				# happens only for the first pane if it's the only registered pane for the whole tmux server
-				local pane_id="$(tmux display-message -p -F "#{pane_id}" -t "$session_name:$window_number")"
-				new_pane "$session_name" "$window_number" "$dir" "$pane_index"
-				tmux kill-pane -t "$pane_id"
-			else
-				# Pane exists, no need to create it!
-				# Pane existence is registered. Later, its process also won't be restored.
-				register_existing_pane "$session_name" "$window_number" "$pane_index"
-			fi
-		elif window_exists "$session_name" "$window_number"; then
-			new_pane "$session_name" "$window_number" "$dir" "$pane_index"
-		elif session_exists "$session_name"; then
-			new_window "$session_name" "$window_number" "$dir" "$pane_index"
+		pane_existed "$session" "$window" "${PANE_INDEX[$i]}" && continue
+		find_pane_start "$session" "$window" "${PANE_INDEX[$i]}"
+		if [ -n "$pane_id" ]; then
+			create_pane "$pane_id" "$dir" "$PANE_START" || continue
+			[ -n "$window_id" ] && extend_window "$window_id" "$(layout_of "$session" "$window")"
 		else
-			new_session "$session_name" "$window_number" "$dir" "$pane_index"
+			[ -n "$(session_id "$session")" ] || create_session "$session" "$(layout_of "$session" "$window")" || continue
+			create_window "$(session_id "$session")" "$window" "$dir" "$PANE_START" || continue
+			remember_new_window "$session" "$window" "${NEW_IDS#* }"
 		fi
-		# set pane title
-		tmux select-pane -t "$session_name:$window_number.$pane_index" -T "$pane_title"
-	done < <(echo "$pane")
-}
-
-restore_state() {
-	local state="$1"
-	echo "$state" |
-	while IFS=$d read line_type client_session client_last_session; do
-		tmux switch-client -t "$client_last_session"
-		tmux switch-client -t "$client_session"
+		pane_id="${NEW_IDS%% *}"
+		PANE_ID[$i]="$pane_id"
 	done
 }
 
-restore_grouped_session() {
-	local grouped_session="$1"
-	echo "$grouped_session" |
-	while IFS=$d read line_type grouped_session original_session alternate_window active_window; do
-		TMUX="" tmux -S "$(tmux_socket)" new-session -d -s "$grouped_session" -t "$original_session"
+# Panes that were missing in a window that is still there.
+extend_window() { # WINDOW ID, LAYOUT
+	# If the window has the saved number of panes again, it fits the saved layout.
+	tmux select-layout -t "$1" "$2" >/dev/null 2>&1
+}
+
+remember_new_window() { # SESSION, WINDOW INDEX, WINDOW ID
+	local i
+	for ((i = 0; i < ${#WINDOW_ID[@]}; i++)); do
+		[ "${WINDOW_SESSION[$i]}" = "$1" ] && [ "${WINDOW_INDEX[$i]}" = "$2" ] && WINDOW_ID[$i]="$3"
 	done
 }
 
-restore_active_and_alternate_windows_for_grouped_sessions() {
-	local grouped_session="$1"
-	echo "$grouped_session" |
-	while IFS=$d read line_type grouped_session original_session alternate_window_index active_window_index; do
-		alternate_window_index="$(remove_first_char "$alternate_window_index")"
-		active_window_index="$(remove_first_char "$active_window_index")"
-		if [ -n "$alternate_window_index" ]; then
-			tmux switch-client -t "${grouped_session}:${alternate_window_index}"
-		fi
-		if [ -n "$active_window_index" ]; then
-			tmux switch-client -t "${grouped_session}:${active_window_index}"
-		fi
+remove_placeholders() {
+	local session_id window_id
+	# shellcheck disable=SC2086 # pairs of ids
+	set -- $PLACEHOLDERS
+	while [ "$#" -gt 0 ]; do
+		session_id="$1" window_id="$2"
+		shift 2
+		# Closing it must not renumber the windows.
+		tmux set-option -t "$session_id" renumber-windows off \; \
+			kill-window -t "$window_id" \; \
+			set-option -u -t "$session_id" renumber-windows
 	done
 }
 
-never_ever_overwrite() {
-	local overwrite_option_value="$(get_tmux_option "$overwrite_option" "")"
-	[ -n "$overwrite_option_value" ]
+# --- their properties ------------------------------------------------------
+
+# Only what was created here is changed. Windows that were there before keep
+# their name, layout and focus.
+restore_windows() {
+	local i id
+	for ((i = 0; i < ${#WINDOW_ID[@]}; i++)); do
+		id="${WINDOW_ID[$i]}"
+		[ -n "$id" ] || continue
+		tmux select-layout -t "$id" "${WINDOW_LAYOUT[$i]}" >/dev/null
+		tmux rename-window -t "$id" -- "$(literal "${WINDOW_NAME[$i]}")"
+		fix_name window "$id" "${WINDOW_NAME[$i]}"
+		if [ "${WINDOW_RENAME[$i]}" = ":" ]; then
+			tmux set-window-option -u -t "$id" automatic-rename
+		else
+			tmux set-window-option -t "$id" automatic-rename "${WINDOW_RENAME[$i]}"
+		fi >/dev/null
+	done
 }
 
-detect_if_restoring_from_scratch() {
-	if never_ever_overwrite; then
+restore_titles() {
+	local i
+	for ((i = 0; i < ${#PANE_ID[@]}; i++)); do
+		[ -n "${PANE_ID[$i]}" ] && tmux select-pane -t "${PANE_ID[$i]}" -T "$(literal "${PANE_TITLE[$i]}")"
+	done
+}
+
+restore_processes() {
+	local i
+	load_restore_list || return
+	for ((i = 0; i < ${#PANE_ID[@]}; i++)); do
+		[ -n "${PANE_ID[$i]}" ] && restore_pane_process "${PANE_ID[$i]}" "${PANE_COMMAND[$i]}" "${PANE_DIR[$i]}"
+	done
+}
+
+restore_active_panes() {
+	local i
+	for ((i = 0; i < ${#PANE_ID[@]}; i++)); do
+		[ -n "${PANE_ID[$i]}" ] && [ "${PANE_ACTIVE[$i]}" = "1" ] && tmux select-pane -t "${PANE_ID[$i]}"
+	done
+	for ((i = 0; i < ${#WINDOW_ID[@]}; i++)); do
+		[ -n "${WINDOW_ID[$i]}" ] && [[ "${WINDOW_FLAGS[$i]}" == *Z* ]] && tmux resize-pane -Z -t "${WINDOW_ID[$i]}"
+	done
+}
+
+# Selects the last window first and then the active one, so that tmux knows both.
+restore_active_windows() {
+	local i flag
+	for flag in - '\*'; do
+		for ((i = 0; i < ${#WINDOW_ID[@]}; i++)); do
+			# shellcheck disable=SC2053 # the flag is a pattern
+			if [ -n "${WINDOW_ID[$i]}" ] && is_new_session "${WINDOW_SESSION[$i]}" && [[ "${WINDOW_FLAGS[$i]}" == *$flag* ]]; then
+				tmux select-window -t "$(session_id "${WINDOW_SESSION[$i]}"):${WINDOW_INDEX[$i]}"
+			fi
+		done
+	done
+}
+
+# Sessions of a group show the same windows, each with its own active window.
+restore_grouped_sessions() {
+	local i id index
+	for ((i = 0; i < ${#COPY_NAME[@]}; i++)); do
+		[ -z "$(session_id "${COPY_NAME[$i]}")" ] && id="$(session_id "${COPY_OF[$i]}")" && [ -n "$id" ] || continue
+		id="$(tmux new-session -d -P -F "#{session_id}" -s "$(literal "${COPY_NAME[$i]}")" -t "$id")" || continue
+		SESSIONS="$SESSIONS${COPY_NAME[$i]}$u$id$NL"
+		for index in "${COPY_LAST[$i]}" "${COPY_ACTIVE[$i]}"; do
+			[ -n "$index" ] && tmux select-window -t "$id:$index"
+		done
+	done
+}
+
+# --- clients ---------------------------------------------------------------
+
+show_session() { # CLIENT, SESSION NAME
+	local id
+	id="$(session_id "$2")"
+	[ -n "$id" ] && tmux switch-client -c "$1" -t "$id"
+}
+
+# Moves the clients of a new server to the restored sessions, and removes the
+# session they were in unless the user gave it a name.
+replace_bootstrap_session() {
+	local client target="$BOOTSTRAP_NAME" last=""
+	[ -n "$BOOTSTRAP_ID" ] || return
+	if [[ "$BOOTSTRAP_NAME" != *[!0-9]* ]]; then
+		target="$STATE_SESSION" last="$STATE_LAST_SESSION"
+		[ -n "$(session_id "$target")" ] || target="${PANE_SESSION[0]}"
+	elif ! is_saved_session "$BOOTSTRAP_NAME"; then
 		return
 	fi
-	local total_number_of_panes="$(tmux list-panes -a | wc -l | sed 's/ //g')"
-	if [ "$total_number_of_panes" -eq 1 ]; then
-		restore_from_scratch_true
+	if [ -z "$(session_id "$target")" ]; then
+		# nothing was restored that could replace it
+		tmux rename-session -t "$BOOTSTRAP_ID" "$(literal "$BOOTSTRAP_NAME")"
+		return
 	fi
+	while IFS= read -r client; do
+		[ -n "$last" ] && show_session "$client" "$last"
+		show_session "$client" "$target"
+	done < <(tmux list-clients -t "$BOOTSTRAP_ID" -F "#{client_name}")
+	tmux kill-session -t "$BOOTSTRAP_ID"
 }
 
-detect_if_restoring_pane_contents() {
-	if capture_pane_contents_option_on; then
-		cache_tmux_default_command
-		restore_pane_contents_true
+# A single session is restored because somebody wants to work in it.
+show_requested_session() {
+	local client
+	[ -n "$ONLY" ] && [ -n "$TMUX" ] || return
+	client="$(tmux display-message -p "#{client_name}")"
+	[ -n "$client" ] && show_session "$client" "$ONLY"
+}
+
+# --- main ------------------------------------------------------------------
+
+restore_all() {
+	find_bootstrap_session
+	if [ -n "$BOOTSTRAP_ID" ] && is_saved_session "$BOOTSTRAP_NAME"; then
+		tmux rename-session -t "$BOOTSTRAP_ID" "__resurrect_$$"
 	fi
-}
-
-# functions called from main (ordered)
-
-restore_all_panes() {
-	detect_if_restoring_from_scratch   # sets a global variable
-	detect_if_restoring_pane_contents  # sets a global variable
-	if is_restoring_pane_contents; then
-		pane_content_files_restore_from_archive
+	take_inventory
+	PLACEHOLDERS=""
+	CONTENTS_DIR=""
+	# There is one archive, which belongs to the last save.
+	if capture_pane_contents_option_on && [ -f "$(pane_contents_archive_file)" ] && cmp -s "$SAVE_FILE" "$(last_resurrect_file)"; then
+		rm -rf "$RESURRECT_DIR/restore"
+		mkdir -p "$RESURRECT_DIR/restore"
+		gzip -dc "$(pane_contents_archive_file)" | tar xf - -C "$RESURRECT_DIR/restore"
+		CONTENTS_DIR="$RESURRECT_DIR/restore/pane_contents"
+		find_shell_command
 	fi
-	while read line; do
-		if is_line_type "pane" "$line"; then
-			restore_pane "$line"
-		fi
-	done < $(last_resurrect_file)
-}
-
-handle_session_0() {
-	if is_restoring_from_scratch && ! has_restored_session_0; then
-		local current_session="$(tmux display -p "#{client_session}")"
-		if [ "$current_session" == "0" ]; then
-			tmux switch-client -n
-		fi
-		tmux kill-session -t "0"
-	fi
-}
-
-restore_window_properties() {
-	local window_name
-	\grep '^window' $(last_resurrect_file) |
-		while IFS=$d read line_type session_name window_number window_name window_active window_flags window_layout automatic_rename; do
-			tmux select-layout -t "${session_name}:${window_number}" "$window_layout"
-
-			# Below steps are properly handling window names and automatic-rename
-			# option. `rename-window` is an extra command in some scenarios, but we
-			# opted for always doing it to keep the code simple.
-			window_name="$(remove_first_char "$window_name")"
-			tmux rename-window -t "${session_name}:${window_number}" "$window_name"
-			if [ "${automatic_rename}" = ":" ]; then
-				tmux set-option -u -t "${session_name}:${window_number}" automatic-rename
-			else
-				tmux set-option -t "${session_name}:${window_number}" automatic-rename "$automatic_rename"
-			fi
-		done
-}
-
-restore_all_pane_processes() {
-	if restore_pane_processes_enabled; then
-		local pane_full_command
-		awk 'BEGIN { FS="\t"; OFS="\t" } /^pane/ && $11 !~ "^:$" { print $2, $3, $6, $8, $11; }' $(last_resurrect_file) |
-			while IFS=$d read -r session_name window_number pane_index dir pane_full_command; do
-				dir="$(remove_first_char "$dir")"
-				pane_full_command="$(remove_first_char "$pane_full_command")"
-				restore_pane_process "$pane_full_command" "$session_name" "$window_number" "$pane_index" "$dir"
-			done
-	fi
-}
-
-restore_active_pane_for_each_window() {
-	awk 'BEGIN { FS="\t"; OFS="\t" } /^pane/ && $9 == 1 { print $2, $3, $6; }' $(last_resurrect_file) |
-		while IFS=$d read session_name window_number active_pane; do
-			tmux switch-client -t "${session_name}:${window_number}"
-			tmux select-pane -t "$active_pane"
-		done
-}
-
-restore_zoomed_windows() {
-	awk 'BEGIN { FS="\t"; OFS="\t" } /^pane/ && $5 ~ /Z/ && $9 == 1 { print $2, $3; }' $(last_resurrect_file) |
-		while IFS=$d read session_name window_number; do
-			tmux resize-pane -t "${session_name}:${window_number}" -Z
-		done
-}
-
-restore_grouped_sessions() {
-	while read line; do
-		if is_line_type "grouped_session" "$line"; then
-			restore_grouped_session "$line"
-			restore_active_and_alternate_windows_for_grouped_sessions "$line"
-		fi
-	done < $(last_resurrect_file)
-}
-
-restore_active_and_alternate_windows() {
-	awk 'BEGIN { FS="\t"; OFS="\t" } /^window/ && $6 ~ /[*-]/ { print $2, $5, $3; }' $(last_resurrect_file) |
-		sort -u |
-		while IFS=$d read session_name active_window window_number; do
-			tmux switch-client -t "${session_name}:${window_number}"
-		done
-}
-
-restore_active_and_alternate_sessions() {
-	while read line; do
-		if is_line_type "state" "$line"; then
-			restore_state "$line"
-		fi
-	done < $(last_resurrect_file)
+	restore_panes
+	restore_windows
+	restore_titles
+	remove_placeholders
+	execute_hook "pre-restore-pane-processes"
+	restore_processes
+	restore_active_panes
+	restore_active_windows
+	restore_grouped_sessions
+	replace_bootstrap_session
+	show_requested_session
 }
 
 main() {
-	if supported_tmux_version_ok && check_saved_session_exists; then
-		start_spinner "Restoring..." "Tmux restore complete!"
-		execute_hook "pre-restore-all"
-		restore_all_panes
-		handle_session_0
-		restore_window_properties >/dev/null 2>&1
-		execute_hook "pre-restore-pane-processes"
-		restore_all_pane_processes
-		# below functions restore exact cursor positions
-		restore_active_pane_for_each_window
-		restore_zoomed_windows
-		restore_grouped_sessions  # also restores active and alt windows for grouped sessions
-		restore_active_and_alternate_windows
-		restore_active_and_alternate_sessions
-		execute_hook "post-restore-all"
-		stop_spinner
-		display_message "Tmux restore complete!"
+	supported_tmux_version_ok || return 1
+	find_resurrect_dir
+	keep_errors_in "restore.log"
+	if [ -z "$SAVE_FILE" ] && [ -n "$ONLY" ]; then
+		SAVE_FILE="$(saved_sessions | awk -v u="$u" -v name="$ONLY" 'BEGIN { FS = u } $1 == name { print $2; exit }')"
+		if [ -z "$SAVE_FILE" ]; then
+			say "Nothing to restore: no save has a session called $ONLY."
+			return 1
+		fi
 	fi
+	SAVE_FILE="${SAVE_FILE:-$(last_resurrect_file)}"
+	if [ ! -f "$SAVE_FILE" ]; then
+		say "Nothing to restore: $SAVE_FILE does not exist."
+		return 1
+	fi
+	read_save "$SAVE_FILE"
+	if [ "${#PANE_ID[@]}" -eq 0 ]; then
+		say "Nothing to restore: there is no pane in $SAVE_FILE."
+		return 1
+	fi
+	if ! lock 30; then
+		say "Not restored: another save or restore is still running."
+		return 1
+	fi
+	trap 'stop_spinner; unlock' EXIT
+	start_spinner "Restoring..."
+	execute_hook "pre-restore-all"
+	restore_all
+	execute_hook "post-restore-all"
+	stop_spinner
+	say "Tmux restore complete!"
 }
-if [ "${BASH_SOURCE[0]}" == "$0" ]; then
-	main
-fi
+main
+finish "$?"

@@ -1,206 +1,109 @@
-restore_pane_processes_enabled() {
-	local restore_processes="$(get_tmux_option "$restore_processes_option" "$restore_processes")"
-	if [ "$restore_processes" == "false" ]; then
-		return 1
+# shellcheck shell=bash disable=SC2154
+# Decides which programs are started again, and with which command.
+
+# Reads the lists once. Both are lists of shell words, so that an entry can be
+# quoted: 'ssh "~rails server->rails server *"'.
+load_restore_list() {
+	RESTORE_PROCESSES="$(get_tmux_option "$restore_processes_option" "$restore_processes")"
+	RESTORE_LIST=()
+	[ "$RESTORE_PROCESSES" = "false" ] && return 1
+	set -f # an unquoted "*" is not a file name pattern
+	eval "RESTORE_LIST=($(get_tmux_option "$default_proc_list_option" "$default_proc_list") $RESTORE_PROCESSES)"
+	set +f
+}
+
+# The program's name, without the directory it is in: "vim" for "/usr/bin/vim -p".
+_command_name() {
+	local name="${1%% *}"
+	printf '%s' "${name##*/}"
+}
+
+# matches COMMAND ENTRY: an entry is a regular expression for the start of the
+# command, or for any part of it when it begins with "~".
+_matches() {
+	local pattern="${2%%"$inline_strategy_token"*}" regex name
+	if [[ "$pattern" == "~"* ]]; then
+		regex="${pattern#\~}"
+		[[ "$1" =~ $regex ]]
 	else
-		return 0
+		# also when it was started with its full path, as with nix or homebrew
+		regex="^($pattern)( |\$)"
+		name="$(_command_name "$1")${1#"${1%% *}"}"
+		[[ "$1" =~ $regex ]] || [[ "$name" =~ $regex ]]
 	fi
 }
 
-restore_pane_process() {
-	local pane_full_command="$1"
-	local session_name="$2"
-	local window_number="$3"
-	local pane_index="$4"
-	local dir="$5"
-	local command
-	if _process_should_be_restored "$pane_full_command" "$session_name" "$window_number" "$pane_index"; then
-		tmux switch-client -t "${session_name}:${window_number}"
-		tmux select-pane -t "$pane_index"
-
-		local inline_strategy="$(_get_inline_strategy "$pane_full_command")" # might not be defined
-		if [ -n "$inline_strategy" ]; then
-			# inline strategy exists
-			# check for additional "expansion" of inline strategy, e.g. `vim` to `vim -S`
-			if _strategy_exists "$inline_strategy"; then
-				local strategy_file="$(_get_strategy_file "$inline_strategy")"
-				local inline_strategy="$($strategy_file "$pane_full_command" "$dir")"
+# The text after "->" of the first entry that matches, with "*" replaced by the
+# arguments of the running command.
+_inline_strategy() { # COMMAND
+	local entry strategy regex arguments=""
+	for entry in "${RESTORE_LIST[@]}"; do
+		if [[ "$entry" == *"$inline_strategy_token"* ]] && _matches "$1" "$entry"; then
+			strategy="${entry#*"$inline_strategy_token"}"
+			if [[ "$strategy" == *" $inline_strategy_arguments_token"* ]]; then
+				regex="${entry%%"$inline_strategy_token"*}"
+				regex="${regex#\~}[^[:space:]]*[[:space:]]*"
+				[[ "$1" =~ $regex ]] && arguments="${1#*"${BASH_REMATCH[0]}"}"
+				is_exact "$arguments" || return 2
+				strategy="${strategy%%"$inline_strategy_arguments_token"*}$arguments${strategy#*"$inline_strategy_arguments_token"}"
 			fi
-			command="$inline_strategy"
-		elif _strategy_exists "$pane_full_command"; then
-			local strategy_file="$(_get_strategy_file "$pane_full_command")"
-			local strategy_command="$($strategy_file "$pane_full_command" "$dir")"
-			command="$strategy_command"
-		else
-			# just invoke the raw command
-			command="$pane_full_command"
-		fi
-		tmux send-keys -t "${session_name}:${window_number}.${pane_index}" "$command" "C-m"
-	fi
-}
-
-# private functions below
-
-_process_should_be_restored() {
-	local pane_full_command="$1"
-	local session_name="$2"
-	local window_number="$3"
-	local pane_index="$4"
-	if is_pane_registered_as_existing "$session_name" "$window_number" "$pane_index"; then
-		# Scenario where pane existed before restoration, so we're not
-		# restoring the proces either.
-		return 1
-	elif ! pane_exists "$session_name" "$window_number" "$pane_index"; then
-		# pane number limit exceeded, pane does not exist
-		return 1
-	elif _restore_all_processes; then
-		return 0
-	elif _process_on_the_restore_list "$pane_full_command"; then
-		return 0
-	else
-		return 1
-	fi
-}
-
-_restore_all_processes() {
-	local restore_processes="$(get_tmux_option "$restore_processes_option" "$restore_processes")"
-	if [ "$restore_processes" == ":all:" ]; then
-		return 0
-	else
-		return 1
-	fi
-}
-
-_process_on_the_restore_list() {
-	local pane_full_command="$1"
-	# TODO: make this work without eval
-	eval set $(_restore_list)
-	local proc
-	local match
-	for proc in "$@"; do
-		match="$(_get_proc_match_element "$proc")"
-		if _proc_matches_full_command "$pane_full_command" "$match"; then
+			printf '%s' "$strategy"
 			return 0
 		fi
 	done
 	return 1
 }
 
-_proc_matches_full_command() {
-	local pane_full_command="$1"
-	local match="$2"
-	if _proc_starts_with_tildae "$match"; then
-		match="$(remove_first_char "$match")"
-		# regex matching the command makes sure `$match` string is somewhere in the command string
-		if [[ "$pane_full_command" =~ ($match) ]]; then
-			return 0
-		fi
-	else
-		# regex matching the command makes sure process is a "word"
-		if [[ "$pane_full_command" =~ (^${match} ) ]] || [[ "$pane_full_command" =~ (^${match}$) ]]; then
-			return 0
-		fi
-	fi
+# The script that the option @resurrect-strategy-PROGRAM selects.
+_strategy_file() { # COMMAND
+	local name strategy file
+	name="$(_command_name "$1")"
+	strategy="$(get_tmux_option "$restore_process_strategy_option$name" "")"
+	file="$CURRENT_DIR/../strategies/${name}_$strategy.sh"
+	[ -n "$strategy" ] && [ -e "$file" ] && printf '%s' "$file"
+}
+
+should_be_restored() { # COMMAND
+	local entry
+	[ -n "$1" ] || return 1
+	[ "$RESTORE_PROCESSES" = ":all:" ] && return 0
+	for entry in "${RESTORE_LIST[@]}"; do
+		_matches "$1" "$entry" && return 0
+	done
 	return 1
 }
 
-_get_proc_match_element() {
-	echo "$1" | sed "s/${inline_strategy_token}.*//"
+# Is this command line what was really running? Without /proc (macOS, BSD) the
+# arguments are saved without quotes: `less "a;b"` becomes `less a;b`, which would
+# run "b". So nothing outside quotes may have a meaning for the shell.
+is_exact() {
+	local text
+	text="$(printf '%s' "$1" | sed "s/'[^']*'//g; s/\\\\.//g")"
+	[[ "$text" != *[\;\&\|\<\>\$\`\(\)\{\}\*\?\[\]\!\#\"\'\\]* ]]
 }
 
-_get_proc_restore_element() {
-	echo "$1" | sed "s/.*${inline_strategy_token}//"
-}
-
-# given full command: 'ruby /Users/john/bin/my_program arg1 arg2'
-# and inline strategy: '~bin/my_program->my_program *'
-# returns: 'arg1 arg2'
-_get_command_arguments() {
-	local pane_full_command="$1"
-	local match="$2"
-	if _proc_starts_with_tildae "$match"; then
-		match="$(remove_first_char "$match")"
-	fi
-	# Match the first occurrence, including the rest of its command token.
-	# A later argument may contain the same name (e.g. --cd /tmp/codex-project).
-	if [[ "$pane_full_command" =~ ${match}[^[:space:]]*[[:space:]]* ]]; then
-		printf '%s\n' "${pane_full_command#*"${BASH_REMATCH[0]}"}"
+# Starts COMMAND again in the pane, or only types it when it is not certain that
+# it is the original command.
+restore_pane_process() { # PANE ID, COMMAND, DIRECTORY
+	local command="$2" file changed="" status enter=yes
+	should_be_restored "$command" || return 0
+	changed="$(_inline_strategy "$command")"
+	status=$?
+	if [ "$status" -eq 0 ]; then
+		command="$changed"
+		if file="$(_strategy_file "$command")"; then command="$("$file" "$command" "$3")"; fi
+	elif [ "$status" -eq 2 ]; then
+		enter=no
+	elif file="$(_strategy_file "$command")"; then
+		changed="$("$file" "$command" "$3")"
+		[ "$changed" != "$command" ] || is_exact "$command" || enter=no
+		command="$changed"
 	else
-		printf '%s\n' "$pane_full_command"
+		is_exact "$command" || enter=no
 	fi
-}
-
-_get_proc_restore_command() {
-	local pane_full_command="$1"
-	local proc="$2"
-	local match="$3"
-	local restore_element="$(_get_proc_restore_element "$proc")"
-	if [[ "$restore_element" =~ " ${inline_strategy_arguments_token}" ]]; then
-		# replaces the arguments token with the command arguments
-		local command_arguments="$(_get_command_arguments "$pane_full_command" "$match")"
-		local before="${restore_element%%"${inline_strategy_arguments_token}"*}"
-		local after="${restore_element#*"${inline_strategy_arguments_token}"}"
-		echo "${before}${command_arguments}${after}"
+	if [ "$enter" = "yes" ]; then
+		tmux send-keys -t "$1" -l -- "$(argument "$command")" \; send-keys -t "$1" C-m
 	else
-		echo "$restore_element"
+		tmux send-keys -t "$1" -l -- "$(argument "$command")"
 	fi
-}
-
-_restore_list() {
-	local user_processes="$(get_tmux_option "$restore_processes_option" "$restore_processes")"
-	local default_processes="$(get_tmux_option "$default_proc_list_option" "$default_proc_list")"
-	if [ -z "$user_processes" ]; then
-		# user didn't define any processes
-		echo "$default_processes"
-	else
-		echo "$default_processes $user_processes"
-	fi
-}
-
-_proc_starts_with_tildae() {
-	[[ "$1" =~ (^~) ]]
-}
-
-_get_inline_strategy() {
-	local pane_full_command="$1"
-	# TODO: make this work without eval
-	eval set $(_restore_list)
-	local proc
-	local match
-	for proc in "$@"; do
-		if [[ "$proc" =~ "$inline_strategy_token" ]]; then
-			match="$(_get_proc_match_element "$proc")"
-			if _proc_matches_full_command "$pane_full_command" "$match"; then
-				echo "$(_get_proc_restore_command "$pane_full_command" "$proc" "$match")"
-			fi
-		fi
-	done
-}
-
-_strategy_exists() {
-	local pane_full_command="$1"
-	local strategy="$(_get_command_strategy "$pane_full_command")"
-	if [ -n "$strategy" ]; then # strategy set?
-		local strategy_file="$(_get_strategy_file "$pane_full_command")"
-		[ -e "$strategy_file" ] # strategy file exists?
-	else
-		return 1
-	fi
-}
-
-_get_command_strategy() {
-	local pane_full_command="$1"
-	local command="$(_just_command "$pane_full_command")"
-	get_tmux_option "${restore_process_strategy_option}${command}" ""
-}
-
-_just_command() {
-	echo "$1" | cut -d' ' -f1
-}
-
-_get_strategy_file() {
-	local pane_full_command="$1"
-	local strategy="$(_get_command_strategy "$pane_full_command")"
-	local command="$(_just_command "$pane_full_command")"
-	echo "$CURRENT_DIR/../strategies/${command}_${strategy}.sh"
 }
