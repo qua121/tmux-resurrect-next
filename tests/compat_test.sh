@@ -32,6 +32,7 @@ make_environment() {
 	tm new-session -d -s "beta two" -c /etc
 	tm new-window -d -t "beta two:1"
 	tm select-window -t "beta two:1"
+	wait_for_names
 }
 
 # The fixtures are this environment, saved by the original.

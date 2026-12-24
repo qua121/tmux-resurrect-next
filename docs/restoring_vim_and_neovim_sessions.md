@@ -11,9 +11,10 @@
         set -g @resurrect-strategy-nvim 'session'
 
 `tmux-resurrect` will now restore vim and neovim sessions if `Session.vim` file
-is present.
+is present. A session file that you named yourself, as in `vim -S work.vim`, is
+used again.
 
 > If you're using the vim binary provided by MacVim.app then you'll need to set `@resurrect-processes`, for example:
 > ```
-> set -g @resurrect-processes '~Vim -> vim'
+> set -g @resurrect-processes '"~Vim->vim"'
 > ```

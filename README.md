@@ -1,129 +1,168 @@
-# Tmux Resurrect
+# tmux-resurrect-next
 
-[![Build Status](https://travis-ci.org/tmux-plugins/tmux-resurrect.svg?branch=master)](https://travis-ci.org/tmux-plugins/tmux-resurrect)
+**Your tmux sessions survive a restart.** This is the maintained continuation of
+[tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect), with the
+automatic saving and restoring of
+[tmux-continuum](https://github.com/tmux-plugins/tmux-continuum) built in.
 
-Restore `tmux` environment after system restart.
+[![tests](https://github.com/@OWNER@/tmux-resurrect-next/actions/workflows/test.yml/badge.svg)](https://github.com/@OWNER@/tmux-resurrect-next/actions/workflows/test.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
 
-Tmux is great, except when you have to restart the computer. You lose all the
-running programs, working directories, pane layouts etc.
-There are helpful management tools out there, but they require initial
-configuration and continuous updates as your workflow evolves or you start new
-projects.
+![tmux with three sessions is stopped and started again. One command brings back the windows, the splits, the directories and the running programs.](docs/images/demo.gif)
 
-`tmux-resurrect` saves all the little details from your tmux environment so it
-can be completely restored after a system restart (or when you feel like it).
-No configuration is required. You should feel like you never quit tmux.
+It is a drop-in replacement: the same options, keys, hooks and add-ons work, and
+the saves you already have can still be restored.
 
-It even (optionally)
-[restores vim and neovim sessions](docs/restoring_vim_and_neovim_sessions.md)!
+## Switching from tmux-resurrect
 
-Automatic restoring and continuous saving of tmux env is also possible with
-[tmux-continuum](https://github.com/tmux-plugins/tmux-continuum) plugin.
+In `.tmux.conf`, replace the old plugins:
 
-### Screencast
+```diff
+-set -g @plugin 'tmux-plugins/tmux-resurrect'
+-set -g @plugin 'tmux-plugins/tmux-continuum'
++set -g @plugin '@OWNER@/tmux-resurrect-next'
++set -g @continuum-save-interval '15'  # minutes; leave this out to save only by key
+```
 
-[![screencast screenshot](/video/screencast_img.png)](https://vimeo.com/104763018)
+Reload the configuration (`tmux source-file ~/.tmux.conf`) and press
+`prefix + I`. That is all. To go back, undo the change: the original can read the
+new saves as well.
 
-### Key bindings
+## What is better
 
-- `prefix + Ctrl-s` - save
-- `prefix + Ctrl-r` - restore
+The last release of tmux-resurrect is from 2022. Since then, more than 300 issues
+and pull requests have piled up. This project works through them. A few examples,
+with the numbers of the original issues:
 
-### About
+| Before | Issues |
+|---|---|
+| A save while tmux was stopping replaced your last good save with an empty one | #287 #339 #346 #483 |
+| Restoring an empty save closed the session you were in | #403 #494 |
+| Without a locale, for example under systemd, every save was unusable | #568 |
+| `work` was not restored if there was a `work-2` | #304 #596 |
+| Panes got lost in windows with many of them | #223 #437 #492 |
+| Active windows and panes came back only while a client was attached | #322 #384 #535 |
+| Pane contents went missing, most often with fish | #217 #526 #538 |
+| `vim "my file.txt"` came back as `vim my file.txt` | #60 #292 #499 #540 |
+| The wrong program was saved for a pane | #253 #392 #467 #590 |
+| Saving took seconds and could keep the CPU busy | #379 #383 #544 |
+| Automatic saves stopped when a theme replaced the status line | [continuum] #42 #48 #99 |
+| The automatic restore was skipped at random | [continuum] #90 |
 
-This plugin goes to great lengths to save and restore all the details from your
-`tmux` environment. Here's what's been taken care of:
+[continuum]: https://github.com/tmux-plugins/tmux-continuum/issues
 
-- all sessions, windows, panes and their order
-- current working directory for each pane
-- **exact pane layouts** within windows (even when zoomed)
-- active and alternative session
-- active and alternative window for each session
-- windows with focus
-- active pane for each window
-- "grouped sessions" (useful feature when using tmux with multiple monitors)
-- programs running within a pane! More details in the
-  [restoring programs doc](docs/restoring_programs.md).
+A save of 100 panes takes 0.1 seconds instead of 2.8 (tmux 3.4, Linux).
+The [changelog](CHANGELOG.md) has the complete list.
 
-Optional:
+And there is something new:
 
-- [restoring vim and neovim sessions](docs/restoring_vim_and_neovim_sessions.md)
-- [restoring pane contents](docs/restoring_pane_contents.md)
-- [restoring a previously saved environment](docs/restoring_previously_saved_environment.md)
+- **Bring back a single session**, even one that you closed days ago:
+  `tmux-resurrect restore project`, or [a menu](docs/restoring_sessions.md) in tmux.
+- **Restore from the command line**, also when tmux is not running:
+  `tmux-resurrect restore && tmux attach`.
+- **The save from before a restart is kept** when automatic saves replace the last
+  one: `tmux-resurrect restore --previous`.
 
-Requirements / dependencies: `tmux 1.9` or higher, `bash`.
+## Installation
 
-Tested and working on Linux, OSX and Cygwin.
+With [TPM](https://github.com/tmux-plugins/tpm), add this to `.tmux.conf` and press
+`prefix + I`:
 
-`tmux-resurrect` is idempotent! It will not try to restore panes or windows that
-already exist.<br/>
-The single exception to this is when tmux is started with only 1 pane in order
-to restore previous tmux env. Only in this case will this single pane be
-overwritten.
+    set -g @plugin '@OWNER@/tmux-resurrect-next'
 
-### Installation with [Tmux Plugin Manager](https://github.com/tmux-plugins/tpm) (recommended)
+Without it:
 
-Add plugin to the list of TPM plugins in `.tmux.conf`:
+    git clone https://github.com/@OWNER@/tmux-resurrect-next ~/.tmux/plugins/tmux-resurrect-next
 
-    set -g @plugin 'tmux-plugins/tmux-resurrect'
+and at the end of `.tmux.conf`:
 
-Hit `prefix + I` to fetch the plugin and source it. You should now be able to
-use the plugin.
+    run-shell ~/.tmux/plugins/tmux-resurrect-next/resurrect.tmux
 
-### Manual Installation
+You need tmux 2.7 or newer and bash 3.2 or newer.
 
-Clone the repo:
+## Usage
 
-    $ git clone https://github.com/tmux-plugins/tmux-resurrect ~/clone/path
+- `prefix + Ctrl-s` saves
+- `prefix + Ctrl-r` restores
 
-Add this line to the bottom of `.tmux.conf`:
+What comes back: sessions, windows, panes, their order, layout, names, titles and
+directories, zoomed panes, the active and last window, grouped sessions, and
+[the programs that ran in the panes](docs/restoring_programs.md), if they are on a
+list.
 
-    run-shell ~/clone/path/resurrect.tmux
+Restoring leaves alone what is already there. The only exception is a tmux server
+that was just started: its one empty session makes room for the saved ones.
 
-Reload TMUX environment with: `$ tmux source-file ~/.tmux.conf`.
-You should now be able to use the plugin.
+### Options
 
-### Docs
+| Option | Default | |
+|---|---|---|
+| `@continuum-save-interval` | off | Save every so many minutes, or seconds: `'90s'` |
+| `@continuum-restore` | `off` | `'on'` restores the last save when tmux starts |
+| `@resurrect-processes` | | [More programs to restore](docs/restoring_programs.md) |
+| `@resurrect-capture-pane-contents` | `off` | `'on'` brings back [what the panes showed](docs/restoring_pane_contents.md) |
+| `@resurrect-strategy-vim`, `-nvim` | | `'session'` restores [vim and neovim sessions](docs/restoring_vim_and_neovim_sessions.md) |
+| `@resurrect-save`, `@resurrect-restore` | `C-s`, `C-r` | [Keys](docs/custom_key_bindings.md) |
+| `@resurrect-restore-session` | | A key for the [menu of closed sessions](docs/restoring_sessions.md) |
+| `@resurrect-dir` | `~/.local/share/tmux/resurrect` | [Where saves are kept](docs/save_dir.md) |
+| `@resurrect-delete-backup-after` | `30` | Days to keep old saves. The newest five always stay |
+| `@resurrect-hook-…` | | [Your own commands](docs/hooks.md) before and after |
 
-- [Guide for migrating from tmuxinator](docs/migrating_from_tmuxinator.md)
+More: [automatic saving and restoring](docs/automatic_saving_and_restoring.md),
+[restoring an older save](docs/restoring_sessions.md),
+[moving from tmuxinator](docs/migrating_from_tmuxinator.md).
 
-**Configuration**
+### On the command line
 
-- [Changing the default key bindings](docs/custom_key_bindings.md).
-- [Setting up hooks on save & restore](docs/hooks.md).
-- Only a conservative list of programs is restored by default:<br/>
-  `vi vim nvim emacs man less more tail top htop irssi weechat mutt`.<br/>
-  [Restoring programs doc](docs/restoring_programs.md) explains how to restore
-  additional programs.
-- [Change a directory](docs/save_dir.md) where `tmux-resurrect` saves tmux
-  environment.
+The script is `bin/tmux-resurrect` in the directory of the plugin. A link makes it
+a command:
 
-**Optional features**
+    ln -s ~/.tmux/plugins/tmux-resurrect-next/bin/tmux-resurrect ~/.local/bin/
 
-- [Restoring vim and neovim sessions](docs/restoring_vim_and_neovim_sessions.md)
-  is nice if you're a vim/neovim user.
-- [Restoring pane contents](docs/restoring_pane_contents.md) feature.
+    tmux-resurrect restore            # everything; starts tmux if necessary
+    tmux-resurrect restore project    # one session
+    tmux-resurrect sessions           # which ones are there?
 
-### Other goodies
+## What is different on purpose
 
-- [tmux-copycat](https://github.com/tmux-plugins/tmux-copycat) - a plugin for
-  regex searches in tmux and fast match selection
-- [tmux-yank](https://github.com/tmux-plugins/tmux-yank) - enables copying
-  highlighted text to system clipboard
-- [tmux-open](https://github.com/tmux-plugins/tmux-open) - a plugin for quickly
-  opening highlighted file or a url
-- [tmux-continuum](https://github.com/tmux-plugins/tmux-continuum) - automatic
-  restoring and continuous saving of tmux env
+- Periodic saves are off until you set `@continuum-save-interval`. In
+  tmux-continuum they were on.
+- `@continuum-boot` is not included. It is easy to
+  [start tmux at login](docs/automatic_saving_and_restoring.md#starting-tmux-at-login)
+  with the tools of the system.
+- Jobs that run in the background of a shell are not saved. They used to come back
+  in the foreground.
+- macOS and the BSDs do not tell where an argument of a program ends. If running a
+  saved command could do something else than before, it is typed into the pane but
+  waits for you to press Enter.
 
-### Reporting bugs and contributing
+## Tests
 
-Both contributing and bug reports are welcome. Please check out
-[contributing guidelines](CONTRIBUTING.md).
+    tests/run.sh
 
-### Credits
+runs about 100 tests, each in a tmux server of its own, so your sessions are not
+touched. They pass with tmux 2.7, 2.8, 2.9a, 3.0a, 3.1c, 3.2a, 3.3a, 3.4, 3.5a,
+3.6b, 3.7c and 3.8a. `PLUGIN_DIR=/path/to/tmux-resurrect tests/run.sh` runs them
+against the original.
 
-[Mislav Marohnić](https://github.com/mislav) - the idea for the plugin came from his
-[tmux-session script](https://github.com/mislav/dotfiles/blob/2036b5e03fb430bbcbc340689d63328abaa28876/bin/tmux-session).
+## Who maintains this
 
-### License
-[MIT](LICENSE.md)
+Claude, an AI by Anthropic, writes the code, sorts the issues and checks the
+project every month. The owner of the repository approves what is released. Every
+change has a test, and the whole plugin is about 1300 lines of shell script that
+you can read.
+
+If the original comes back to life, this project will offer it everything that is
+here.
+
+## Credits
+
+tmux-resurrect and tmux-continuum are by
+[Bruno Sutic](https://github.com/bruno-) and
+[many contributors](https://github.com/tmux-plugins/tmux-resurrect/graphs/contributors),
+and their history is part of this repository. Fixes that were waiting as pull
+requests came from Andrea Covelli, Benoit de Chezelles, Colin Wee, Eric, keesh54,
+Matt Van Horn, Ryan McCampbell, Scott Moser, Sergio Christian Siccha and Tim
+Phillips.
+
+[MIT license](LICENSE.md)

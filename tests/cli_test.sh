@@ -107,7 +107,7 @@ test_session_menu() {
 	tmux_at_least 3 0 || skip "needs tmux 3.0"
 	conf "set -g @resurrect-restore-session e"
 	start_server -s main
-	tm new-session -d -s "it's; #(touch pwned) \"x\"" -n code
+	tm new-session -d -s "it's; ##(touch pwned) \"x\"" -n code
 	tm new-session -d -s plain
 	save
 	tm kill-session -t plain; tm kill-session -t "=it's; #(touch pwned) \"x\"" 2>/dev/null || tm kill-session -t "it's"

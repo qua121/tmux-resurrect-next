@@ -118,8 +118,10 @@ test_line_breaks_in_arguments() {
 	run_in 0: "python3 -c \$'import time\\ntime.sleep(300)'"
 	wait_for '[ "$(tm display-message -p -t 0: "#{pane_current_command}")" != bash ]' || fail "python did not start"
 	save
+	if [ -r /proc/self/cmdline ]; then eq "python3 -c 'import time'\$'\n''time.sleep(300)'" "$(saved_command 0 0 0)"; fi
+	contains "$(cat "$(last_save)")" "$(printf 'inexact\t0\t0\t0\t:python3 -c ')"
 	eq 1 "$(grep -c '^pane' "$(last_save)")" "pane lines"
-	eq "" "$(grep -vE '^(pane|window|session|state)' "$(last_save)")" "stray lines in the save"
+	eq "" "$(grep -vE '^(pane|window|session|state|inexact)' "$(last_save)")" "stray lines in the save"
 }
 
 # #60 #292 #499 #540
@@ -131,6 +133,16 @@ test_arguments_with_spaces() {
 	expect_command 0: less
 	save
 	eq "less 'my file'\\''s; name.txt'" "$(saved_command 0 0 0)"
+}
+
+# npm and others replace their name, which leaves empty arguments
+test_program_that_renamed_itself() {
+	command -v node >/dev/null || skip "node is not installed"
+	start_server
+	run_in 0: "node -e 'process.title=\"npm run dev\"; setTimeout(()=>{}, 60000)' a 'b c'"
+	wait_for 'ps -A -o args= | grep -q "^npm run dev"' || skip "this system does not show the new name"
+	save
+	eq "npm run dev" "$(saved_command 0 0 0)"
 }
 
 # #544 #595
@@ -189,6 +201,19 @@ test_old_saves_are_deleted_but_not_the_newest_ones() {
 	save
 	eq 5 "$(backups)" "number of files"
 	[ -s "$(last_save)" ] || fail "the last save is gone"
+}
+
+# "save" and "restore" are common names for directories
+test_other_files_in_the_save_directory_are_left_alone() {
+	start_server
+	mkdir -p "$HOME/save/mine" "$HOME/restore/mine"
+	tm set -g @resurrect-dir "$HOME"
+	tm set -g @resurrect-capture-pane-contents on
+	run_in 0: "echo hello"
+	SAVE_DIR="$HOME"
+	save; restore; save
+	[ -d "$HOME/save/mine" ] && [ -d "$HOME/restore/mine" ] || fail "a directory of the user is gone"
+	[ -s "$(last_save)" ] || fail "nothing saved"
 }
 
 test_hooks() {

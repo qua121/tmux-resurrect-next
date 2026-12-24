@@ -1,7 +1,87 @@
 # Changelog
 
-### master
-- Remove deprecated "restoring shell history" feature.
+Numbers with a `#` are issues and pull requests of
+[tmux-plugins/tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect/issues),
+with `c#` of
+[tmux-plugins/tmux-continuum](https://github.com/tmux-plugins/tmux-continuum/issues).
+
+### v5.0.0, unreleased
+
+The first release as tmux-resurrect-next. Options, keys, hooks and the format of the
+saves are those of v4.0.0.
+
+**Saving**
+
+- A save that is empty or incomplete never replaces the last one. (#115, #287, #339,
+  #346, #483, #576, #578)
+- Two saves in the same second no longer leave `last` pointing to nothing. (#598, #599)
+- Only one save or restore runs at a time. (#379, #383, #600, c#169)
+- A save looks at the list of processes once instead of once per pane. 100 panes take
+  0.1 instead of 2.8 seconds. (#544, #595)
+- The command of a pane is the program in the foreground: no more commands of other
+  panes, several commands at once, or background jobs. (#253, #392, #433, #467, #590,
+  #591, #603)
+- Programs that tmux started itself, as in `tmux new-window htop`, are saved. (#338,
+  #517)
+- On Linux, arguments with spaces and quotes are saved correctly. (#60, #162, #292,
+  #499, #540)
+- Saves work when tmux was started without a locale. (#568)
+- Empty pane titles no longer mix up the fields of a save. (#415, #564, #581, #583,
+  #602)
+- Only the user can read saves and pane contents. (#561, #562)
+- `@resurrect-dir` can contain spaces, and `$HOME` with tmux 3.4. (#529, #548)
+- New hook `@resurrect-hook-pre-save-all`. (#574)
+
+**Restoring**
+
+- Sessions, windows and panes are found by their exact name and number. `work` is
+  restored even if there is a `work-2`. (#304, #575, #596, #597)
+- An empty save is not restored. It used to close the running session. (#403, #494,
+  #578)
+- Active windows and panes come back without a client, too. (#322, #384, #535)
+- All panes come back in windows with many of them. (#223, #437, #492)
+- Directories and names with special characters come back unchanged, for example two
+  spaces, `#` or a `;` at the end. They are never taken for a command.
+- New windows of a restored session start in the directory of the session, not in the
+  one of its first pane. (#90, #336, #364, #477)
+- Sessions keep their order. (#476)
+- `base-index` can change between a save and a restore.
+- Pane contents do not get lost with fish and slow shells, zsh and fish are login
+  shells, prompts do not pile up, and `default-command` can contain `&&`. (#98, #217,
+  #496, #497, #503, #526, #528, #538, #549, #555, #580)
+- Programs are recognized when they were started with their full path. (#247, #353,
+  #530)
+- Arguments of `->` commands with `*` are kept as they were. (#587, #588, #604)
+- When several `->` entries match, the longest match counts.
+- `vim -S file` keeps its session file. (#378)
+- What exists is not renamed or resized, and does not lose the focus.
+- A first session with a name that you gave it stays, and so does one that is in use.
+- An untouched first window no longer remains next to the restored ones. (c#50)
+
+**New**
+
+- The command `tmux-resurrect`: save, restore and list from a terminal. It starts tmux
+  if necessary. (#139, #213, #270, #491, #509, #524)
+- Restoring a single session, also from an older save. (#181, #243, #261, #447)
+- A menu of closed sessions: `@resurrect-restore-session`.
+
+**From tmux-continuum**
+
+- Periodic saves (`@continuum-save-interval`) and automatic restores
+  (`@continuum-restore`) are built in. Periodic saves are off by default.
+- They do not depend on the status line or on a client. (c#22, c#42, c#48, c#99, c#145)
+- Another tmux server is recognized reliably, so that the automatic restore is not
+  skipped at random. (c#90, c#170)
+- The last save from before a restart is kept as `previous`. (c#159)
+- `#{continuum_status}` shows the right value. (c#24, c#31)
+- The interval can be given in seconds.
+
+**Removed**
+
+- Support for tmux before 2.7.
+- The save command strategy `linux_procfs`. The default does the same now. The option
+  still accepts the name.
+- The deprecated "restoring shell history" feature.
 
 ### v4.0.0, 2022-04-10
 - Proper handling of `automatic-rename` window option.

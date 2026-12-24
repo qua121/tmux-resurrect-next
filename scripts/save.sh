@@ -34,11 +34,16 @@ list_panes() {
 #   grouped_session  name  original  :alternate window  :active window
 #   pane     session  window  active  :flags  index  title  :directory  active  command  :command line
 #   window   session  window  :name  active  :flags  layout  automatic-rename or ":"
-#   session  name  :directory for new windows          (the original skips these)
+#
+# and two kinds of lines that the original skips:
+#
+#   session  name  :directory for new windows
+#   inexact  session  window  pane  :command line that must not be run as it is
 write_layout() {
 	awk -v u="$u" -v d="$d" -v global_rename="$1" '
 		BEGIN { FS = u }
-		commands { command[$1] = $2; next }
+		part == "commands" { command[$1] = $2; next }
+		part == "inexact" { inexact[$1] = $2; next }
 		{
 			gsub(/\t/, " ")
 			line[++lines] = $0
@@ -77,6 +82,7 @@ write_layout() {
 					for (j = 22; j <= n; j++) title = title " " f[j]
 					# the original loses its place in the line when a field is empty
 					if (title == "") title = " "
+					if (f[14] in inexact) windows = windows "inexact" d f[2] d f[6] d f[12] d ":" inexact[f[14]] "\n"
 					print "pane" d f[2] d f[6] d f[8] d ":" f[9] d f[12] d title d ":" escaped(f[20]) d f[13] d f[19] d ":" command[f[14]]
 					if (f[5] != last_window) {
 						last_window = f[5]
@@ -87,7 +93,8 @@ write_layout() {
 			}
 			printf "%s", windows
 		}
-	' commands=1 <(printf '%s\n' "$COMMANDS") commands=0 <(printf '%s\n' "$PANES")
+	' part=commands <(printf '%s\n' "$COMMANDS") part=inexact <(printf '%s\n' "$COMMANDS" | inexact_commands) \
+		part=panes <(printf '%s\n' "$PANES")
 }
 
 write_state() { query display-message -p "state${d}#{client_session}${d}#{client_last_session}" | tr "$u" "$d"; }
@@ -141,8 +148,10 @@ capture_pane() { # PANE ID, START LINE, LINES TO LEAVE OUT AT THE END
 save_pane_contents() {
 	local session window_index pane_index pid pane_id history_size cursor_y height
 	local start="-" prompt dir="$RESURRECT_DIR/save" archive
+	# Only the directory pane_contents is ours. "save" is a name that a user can
+	# have in the directory, too.
 	[ "$(get_tmux_option "$pane_contents_area_option" "$default_pane_contents_area")" = "visible" ] && start="0"
-	rm -rf "$dir"
+	rm -rf "$dir/pane_contents"
 	mkdir -p "$dir/pane_contents"
 	while IFS="$u" read -r session window_index pane_index pid pane_id history_size cursor_y height; do
 		pane_has_any_content "$pane_id" "$history_size" "$cursor_y" || continue
@@ -155,7 +164,8 @@ save_pane_contents() {
 	done < <(printf '%s\n' "$PANES" | awk -v u="$u" 'BEGIN { FS = OFS = u } { print $2, $6, $12, $14, $15, $16, $17, $18 }')
 	archive="$(pane_contents_archive_file)"
 	tar cf - -C "$dir" ./pane_contents/ | gzip > "$archive.new" && mv -f "$archive.new" "$archive"
-	rm -rf "$dir"
+	rm -rf "$dir/pane_contents"
+	rmdir "$dir" 2>/dev/null
 }
 
 # --- finishing ---
@@ -186,6 +196,11 @@ save_all() {
 		return 1
 	fi
 	execute_hook "post-save-layout" "$file"
+	if ! has_panes "$file"; then
+		rm -f "$file"
+		say "Nothing saved: the post-save-layout hook left no pane in the save."
+		return 1
+	fi
 	capture_pane_contents_option_on && save_pane_contents
 	if cmp -s "$file" "$last"; then
 		rm -f "$file"

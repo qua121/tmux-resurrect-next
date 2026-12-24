@@ -22,8 +22,7 @@ restore_entry() { # SAVE, NUMBER OF THE SESSION IN IT
 }
 
 number_in_save() { # SAVE, SESSION
-	awk -v name="$(printf '%s' "$2" | sed 's/\\/\\\\/g')" \
-		'BEGIN { FS = "\t" } $1 == "window" && !($2 in seen) { seen[$2]; n++; if ($2 == name) { print n; exit } }' "$1"
+	NAME="$2" awk 'BEGIN { FS = "\t" } $1 == "window" && !($2 in seen) { seen[$2]; n++; if ($2 "" == ENVIRON["NAME"] "") { print n; exit } }' "$1"
 }
 
 show_menu() {

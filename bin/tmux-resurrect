@@ -31,7 +31,10 @@ CURRENT_DIR="$(cd "$(dirname "$SOURCE")/../scripts" && pwd)"
 
 while getopts "L:S:h" option; do
 	case "$option" in
-		L) RESURRECT_SOCKET="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$OPTARG" ;;
+		L)
+			RESURRECT_SOCKET="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$OPTARG"
+			mkdir -m 700 "$(dirname "$RESURRECT_SOCKET")" 2>/dev/null # as tmux does
+			;;
 		S) RESURRECT_SOCKET="$OPTARG" ;;
 		h) usage; exit ;;
 		*) usage >&2; exit 2 ;;

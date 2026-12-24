@@ -50,6 +50,11 @@ test_inline_strategy_keeps_the_arguments() {
 		"$(typed '"~app->echo app *"' 'app --cd /tmp/app-1,2/3/' 'app a/b' | paste -sd '|' -)"
 }
 
+test_the_entry_that_matches_most_counts() {
+	eq "echo test-it|echo test|echo other" \
+		"$(typed '"~yarn test->echo test" "~yarn test-it->echo test-it" "~yarn->echo other"' 'node yarn test-it' 'node yarn test' 'node yarn x' | paste -sd '|' -)"
+}
+
 test_file_name_patterns_in_the_list() {
 	start_server
 	touch "$T/work/a" "$T/work/b"

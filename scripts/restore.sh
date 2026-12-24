@@ -50,7 +50,7 @@ read_save() {
 	local type f1 f2 f3 f4 f5 f6 f7 f8 f9 f10
 	PANE_SESSION=() PANE_WINDOW=() PANE_INDEX=() PANE_TITLE=() PANE_DIR=() PANE_ACTIVE=() PANE_COMMAND=() PANE_ID=()
 	WINDOW_SESSION=() WINDOW_INDEX=() WINDOW_NAME=() WINDOW_FLAGS=() WINDOW_LAYOUT=() WINDOW_RENAME=() WINDOW_ID=()
-	PATH_SESSION=() PATH_DIR=()
+	PATH_SESSION=() PATH_DIR=() INEXACT="$NL"
 	COPY_NAME=() COPY_OF=() COPY_LAST=() COPY_ACTIVE=()
 	STATE_SESSION="" STATE_LAST_SESSION=""
 	# shellcheck disable=SC2034 # f9 is the name of the program, f10 its command line
@@ -73,6 +73,9 @@ read_save() {
 				;;
 			session)
 				PATH_SESSION+=("$f1") PATH_DIR+=("$(unescape "${f2#:}")")
+				;;
+			inexact)
+				INEXACT="$INEXACT$f1$u$f2$u$f3$u${f4#:}$NL"
 				;;
 			grouped_session)
 				is_wanted "$f1" || continue
@@ -121,7 +124,9 @@ find_bootstrap_session() {
 	IFS="$u" read -r BOOTSTRAP_ID BOOTSTRAP_NAME pane pid < <(
 		query list-panes -a -F "#{session_id}$d#{session_name}$d#{pane_id}$d#{pane_pid}")
 	# Is something running in it? This script may be, when it was started there.
-	if [ "$TMUX_PANE" != "$pane" ] && [ -n "$(echo "$pid" | select_processes)" ]; then
+	if [ "$TMUX_PANE" = "$pane" ] && { [ -t 0 ] || [ -t 1 ]; }; then
+		return
+	elif ! is_idle "$pid"; then
 		BOOTSTRAP_ID="" BOOTSTRAP_NAME=""
 	fi
 }
@@ -152,20 +157,25 @@ find_pane_start() { # SESSION, WINDOW INDEX, PANE INDEX
 	[ -n "$CONTENTS_DIR" ] || return
 	file="$CONTENTS_DIR/$(pane_contents_name "$1" "$2" "$3")"
 	[ -f "$file" ] || return
-	file="'$(replace_all "$file" "'" "'\\''")'"
+	file="$(in_quotes "$file")"
 	PANE_START="cat $file; rm -f $file; exec $SHELL_COMMAND"
 }
 
-# The command tmux runs in a new pane: default-command, or a login shell.
+in_quotes() { printf '%s' "'$(replace_all "$1" "'" "'\\''")'"; }
+
+# What tmux starts in a new pane: default-command, or a login shell.
 find_shell_command() {
-	local shell
-	SHELL_COMMAND="$(get_tmux_option "default-command" "")"
-	[ -n "$SHELL_COMMAND" ] && return
+	local shell command
 	shell="$(get_tmux_option "default-shell" "/bin/sh")"
-	case "${shell##*/}" in
-		bash | zsh) SHELL_COMMAND="-l $shell" ;; # "exec -l" of these two shells
-		*) SHELL_COMMAND="$shell -l" ;;
-	esac
+	command="$(get_tmux_option "default-command" "")"
+	if [ -n "$command" ]; then
+		SHELL_COMMAND="$shell -c $(in_quotes "$command")"
+	else
+		case "${shell##*/}" in
+			bash | zsh) SHELL_COMMAND="-l $shell" ;; # "exec -l" of these two shells
+			*) SHELL_COMMAND="$shell -l" ;;
+		esac
+	fi
 }
 
 saved_path_of() { # SESSION
@@ -298,11 +308,18 @@ restore_titles() {
 	for id in $ACTIVE_BEFORE; do tmux select-pane -t "$id"; done
 }
 
+# A hook may have replaced a command after it was marked as inexact. Then it counts.
+is_marked_inexact() { # NUMBER OF THE PANE
+	[[ "$INEXACT" == *"$NL${PANE_SESSION[$1]}$u${PANE_WINDOW[$1]}$u${PANE_INDEX[$1]}$u${PANE_COMMAND[$1]}$NL"* ]]
+}
+
 restore_processes() {
-	local i
+	local i inexact
 	load_restore_list || return
 	for ((i = 0; i < ${#PANE_ID[@]}; i++)); do
-		[ -n "${PANE_ID[$i]}" ] && restore_pane_process "${PANE_ID[$i]}" "${PANE_COMMAND[$i]}" "${PANE_DIR[$i]}"
+		[ -n "${PANE_ID[$i]}" ] || continue
+		is_marked_inexact "$i" && inexact=1 || inexact=""
+		restore_pane_process "${PANE_ID[$i]}" "${PANE_COMMAND[$i]}" "${PANE_DIR[$i]}" "$inexact"
 	done
 }
 
@@ -392,7 +409,7 @@ restore_all() {
 	PLACEHOLDERS="" ACTIVE_BEFORE="" CONTENTS_DIR=""
 	# There is one archive, which belongs to the last save.
 	if capture_pane_contents_option_on && [ -f "$(pane_contents_archive_file)" ] && cmp -s "$SAVE_FILE" "$(last_resurrect_file)"; then
-		rm -rf "$RESURRECT_DIR/restore"
+		rm -rf "$RESURRECT_DIR/restore/pane_contents"
 		mkdir -p "$RESURRECT_DIR/restore"
 		gzip -dc "$(pane_contents_archive_file)" | tar xf - -C "$RESURRECT_DIR/restore"
 		CONTENTS_DIR="$RESURRECT_DIR/restore/pane_contents"
@@ -416,7 +433,7 @@ main() {
 	find_resurrect_dir
 	keep_errors_in "restore.log"
 	if [ -z "$SAVE_FILE" ] && [ -n "$ONLY" ]; then
-		SAVE_FILE="$(saved_sessions | awk -v u="$u" -v name="$ONLY" 'BEGIN { FS = u } $1 == name { print $2; exit }')"
+		SAVE_FILE="$(saved_sessions | NAME="$ONLY" awk -v u="$u" 'BEGIN { FS = u } $1 "" == ENVIRON["NAME"] "" { print $2; exit }')"
 		if [ -z "$SAVE_FILE" ]; then
 			say "Nothing to restore: no save has a session called $ONLY."
 			return 1
@@ -427,18 +444,18 @@ main() {
 		say "Nothing to restore: $SAVE_FILE does not exist."
 		return 1
 	fi
-	read_save "$SAVE_FILE"
-	if [ "${#PANE_ID[@]}" -eq 0 ]; then
-		say "Nothing to restore: there is no pane in $SAVE_FILE."
-		return 1
-	fi
 	if ! lock 30; then
 		say "Not restored: another save or restore is still running."
 		return 1
 	fi
 	trap 'stop_spinner; unlock' EXIT
-	start_spinner "Restoring..."
 	execute_hook "pre-restore-all"
+	read_save "$SAVE_FILE"
+	if [ "${#PANE_ID[@]}" -eq 0 ]; then
+		say "Nothing to restore: there is no pane in $SAVE_FILE."
+		return 1
+	fi
+	start_spinner "Restoring..."
 	restore_all
 	execute_hook "post-restore-all"
 	stop_spinner

@@ -36,25 +36,26 @@ _matches() {
 	fi
 }
 
-# The text after "->" of the first entry that matches, with "*" replaced by the
-# arguments of the running command.
-_inline_strategy() { # COMMAND
-	local entry strategy regex arguments=""
+# Looks for an entry with "->" that matches. When there are several, the one that
+# matches most of the command counts: "~yarn test-it" before "~yarn test".
+# Sets INLINE_STRATEGY to the text after "->", with "*" replaced by the arguments
+# of the command, and INLINE_ARGUMENTS to these.
+_find_inline_strategy() { # COMMAND
+	local entry best="" longest=0 regex
 	for entry in "${RESTORE_LIST[@]}"; do
-		if [[ "$entry" == *"$inline_strategy_token"* ]] && _matches "$1" "$entry"; then
-			strategy="${entry#*"$inline_strategy_token"}"
-			if [[ "$strategy" == *" $inline_strategy_arguments_token"* ]]; then
-				regex="${entry%%"$inline_strategy_token"*}"
-				regex="${regex#\~}[^[:space:]]*[[:space:]]*"
-				[[ "$1" =~ $regex ]] && arguments="${1#*"${BASH_REMATCH[0]}"}"
-				is_exact "$arguments" || return 2
-				strategy="${strategy%%"$inline_strategy_arguments_token"*}$arguments${strategy#*"$inline_strategy_arguments_token"}"
-			fi
-			printf '%s' "$strategy"
-			return 0
+		if [[ "$entry" == *"$inline_strategy_token"* ]] && _matches "$1" "$entry" && [ "${#BASH_REMATCH[0]}" -gt "$longest" ]; then
+			best="$entry" longest="${#BASH_REMATCH[0]}"
 		fi
 	done
-	return 1
+	[ -n "$best" ] || return 1
+	INLINE_ARGUMENTS=""
+	INLINE_STRATEGY="${best#*"$inline_strategy_token"}"
+	if [[ "$INLINE_STRATEGY" == *" $inline_strategy_arguments_token"* ]]; then
+		regex="${best%%"$inline_strategy_token"*}"
+		regex="${regex#\~}[^[:space:]]*[[:space:]]*"
+		[[ "$1" =~ $regex ]] && INLINE_ARGUMENTS="${1#*"${BASH_REMATCH[0]}"}"
+		INLINE_STRATEGY="${INLINE_STRATEGY%%"$inline_strategy_arguments_token"*}$INLINE_ARGUMENTS${INLINE_STRATEGY#*"$inline_strategy_arguments_token"}"
+	fi
 }
 
 # The script that the option @resurrect-strategy-PROGRAM selects.
@@ -76,37 +77,20 @@ should_be_restored() { # COMMAND
 	return 1
 }
 
-# Is this command line what was really running? Without /proc (macOS, BSD) the
-# arguments are saved without quotes: `less "a;b"` becomes `less a;b`, which would
-# run "b". So nothing outside quotes may have a meaning for the shell.
-is_exact() {
-	local text
-	text="$(printf '%s' "$1" | sed "s/'[^']*'//g; s/\\\\.//g")"
-	[[ "$text" != *[\;\&\|\<\>\$\`\(\)\{\}\*\?\[\]\!\#\"\'\\]* ]]
-}
-
-# Starts COMMAND again in the pane, or only types it when it is not certain that
-# it is the original command.
-restore_pane_process() { # PANE ID, COMMAND, DIRECTORY
-	local command="$2" file changed="" status enter=yes
+# Starts COMMAND again in the pane. A command line that was not certain when it
+# was saved is only typed: the user decides whether to run it.
+restore_pane_process() { # PANE ID, COMMAND, DIRECTORY, 1 IF THE COMMAND IS NOT CERTAIN
+	local command="$2" from_save="$2" file
 	should_be_restored "$command" || return 0
-	changed="$(_inline_strategy "$command")"
-	status=$?
-	if [ "$status" -eq 0 ]; then
-		command="$changed"
-		if file="$(_strategy_file "$command")"; then command="$("$file" "$command" "$3")"; fi
-	elif [ "$status" -eq 2 ]; then
-		enter=no
-	elif file="$(_strategy_file "$command")"; then
-		changed="$("$file" "$command" "$3")"
-		[ "$changed" != "$command" ] || is_exact "$command" || enter=no
-		command="$changed"
-	else
-		is_exact "$command" || enter=no
+	if _find_inline_strategy "$command"; then
+		command="$INLINE_STRATEGY" from_save="$INLINE_ARGUMENTS"
 	fi
-	if [ "$enter" = "yes" ]; then
-		tmux send-keys -t "$1" -l -- "$(argument "$command")" \; send-keys -t "$1" C-m
-	else
+	if file="$(_strategy_file "$command")"; then
+		command="$("$file" "$command" "$3")"
+	fi
+	if [ -n "$4" ] && [[ "$command" == *"$from_save"* ]] && ! is_exact "$from_save"; then
 		tmux send-keys -t "$1" -l -- "$(argument "$command")"
+	else
+		tmux send-keys -t "$1" -l -- "$(argument "$command")" \; send-keys -t "$1" C-m
 	fi
 }

@@ -6,7 +6,7 @@
 
 ### General instructions <a name="general-instructions"></a>
 Only a conservative list of programs is restored by default:<br/>
-`vi vim nvim emacs man less more tail top htop irssi weechat mutt`.
+`vi vim view nvim emacs man less more tail top htop irssi weechat mutt`.
 
 This can be configured with `@resurrect-processes` option in `.tmux.conf`. It
 contains space-separated list of additional programs to restore.
@@ -48,6 +48,16 @@ contains space-separated list of additional programs to restore.
   This option is primarily useful for experimentation (e.g., to find out which
   program is recognized in a pane).
 
+- When several entries match a command, the one that matches the longest part of it
+  is used. So `"~yarn test"` and `"~yarn test-it"` can both have their own `->`.
+
+### Commands that are typed but not run
+
+Linux tells exactly which arguments a program was started with. macOS and the BSDs
+do not: `less "a; b.txt"` looks like `less a; b.txt` there. When such a command
+contains characters that mean something to the shell, it is typed into the pane, and
+you decide whether to press Enter.
+
 ### Clarifications <a name="clarfications"></a>
 
 > I don't understand tilde `~`, what is it and why is it used when restoring
@@ -62,7 +72,7 @@ list of programs that will be restored:
 Upon save, `rails server` command will actually be saved as this command:
 `/Users/user/.rbenv/versions/2.0.0-p481/bin/ruby script/rails server`
 (if you wanna see how is any command saved, check it yourself in
-`~/.tmux/resurrect/last` file).
+`~/.local/share/tmux/resurrect/last` file).
 
 When programs are restored, the `rails server` command will NOT be restored
 because it does not **strictly** match the long
@@ -121,8 +131,8 @@ Here's the general workflow for figuring this out:
 - Set up your whole tmux environment manually.<br/>
   In our example case, we'd type `rails server` in a pane where we want it to
   run.
-- Save tmux env (it will get saved to `~/.tmux/resurrect/last`).
-- Open `~/.tmux/resurrect/last` file and try to find full process string for
+- Save tmux env (it will get saved to `~/.local/share/tmux/resurrect/last`).
+- Open `~/.local/share/tmux/resurrect/last` file and try to find full process string for
   your program.<br/>
   Unfortunately this is a little vague but it should be easy. A smart
   thing to do for our example is to search for string `rails` in the `last`
@@ -173,29 +183,6 @@ we use
 If you use `nvm` in your project, here is how you could config tmux-resurrect:
 
     set -g @resurrect-processes '"~yarn gulp test->nvm use && gulp test"'
-
-#### Another problem
-Let take a look at this example
-
-    set -g @resurrect-processes '\
-          "~yarn gulp test->gulp test" \
-          "~yarn gulp test-it->gulp test-it" \
-    '
-**This will not work properly**, only `gulp test` is run, although you can see the command `node /path/to/yarn gulp test-it` is added correctly in `.tmux/resurrect/last` file.
-
-The reason is when restoring program, the **command part after the dash `-` is ignored** so instead  of command `gulp test-it`, the command `gulp test` which will be run.
-
-A work around, for this problem until it's fixed, is:
-- the config should be like this:
-
-      set -g @resurrect-processes '\
-          "~yarn gulp test->gulp test" \
-          "~yarn gulp \"test-it\"->gulp test-it" \
-
-- and in `.tmux/resurrect/last`, we should add quote to `test-it` word
-
-      ... node:node /path/to/yarn gulp "test-it"
-
 
 ### Restoring Mosh <a name="#mosh"></a>
 Mosh spawns a `mosh-client` process, so we need to specify that as the process to be resurrected.

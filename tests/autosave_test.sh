@@ -113,15 +113,19 @@ test_no_save_during_a_restore() {
 	for i in 1 2 3 4 5 6 7 8; do tm new-window -d; done
 	save
 	reboot
+	tm set -g @resurrect-hook-pre-restore-all "touch '$T/started'"
 	tm set -g @resurrect-hook-pre-restore-pane-processes "sleep 2.5"
 	restore
-	eq 1 "$(backups)" "saves that differ"
+	sleep 0.5
+	# whatever was saved since then has all nine windows
+	eq "" "$(find "$SAVE_DIR" -name '*.txt' -newer "$T/started" -exec sh -c 'grep -c ^window "$1"' _ {} \; | grep -v '^9$')"
 }
 
 # c#28 c#154: the status line shows the interval
 test_status_placeholder() {
-	conf "set -g status-right 'save: #{continuum_status} \$HOME #H;'" "set -g @continuum-save-interval 15"
+	conf "set -g @continuum-save-interval 15"
 	start_server
+	tm set -g status-right 'save: #{continuum_status} $HOME #H\;'
 	load_plugin
 	local value; value="$(tm show-options -gv status-right)"
 	contains "$value" "scripts/status.sh"

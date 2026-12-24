@@ -1,31 +1,16 @@
 # Restoring pane contents
 
-This plugin enables saving and restoring tmux pane contents.
-
-This feature can be enabled by adding this line to `.tmux.conf`:
+With
 
     set -g @resurrect-capture-pane-contents 'on'
 
-##### Known issue
+a save includes what the panes show and what you can scroll back to. Restored panes
+show it above a new prompt.
 
-When using this feature, please check the value of `default-command`
-tmux option. That can be done with `$ tmux show -g default-command`.
+To save only what is visible, without the scrollback:
 
-The value should NOT contain `&&` or `||` operators. If it does, simplify the
-option so those operators are removed.
+    set -g @resurrect-pane-contents-area 'visible'
 
-Example:
-
-- this will cause issues (notice the `&&` and `||` operators):
-
-        set -g default-command "which reattach-to-user-namespace > /dev/null && reattach-to-user-namespace -l $SHELL || $SHELL -l"
-
-- this is ok:
-
-        set -g default-command "reattach-to-user-namespace -l $SHELL"
-
-Related [bug](https://github.com/tmux-plugins/tmux-resurrect/issues/98).
-
-Alternatively, you can let
-[tmux-sensible](https://github.com/tmux-plugins/tmux-sensible)
-handle this option in a cross-platform way and you'll have no problems.
+Keep in mind that the contents can include passwords and other secrets. They are
+stored in `pane_contents.tar.gz` in the [directory of the saves](save_dir.md), which
+only you can read.

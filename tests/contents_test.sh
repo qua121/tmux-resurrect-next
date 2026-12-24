@@ -36,6 +36,19 @@ test_contents_with_zsh() { contents_come_back zsh '[[ -o login ]] && echo login'
 # #217 #526 #528 #538 #580
 test_contents_with_fish() { contents_come_back fish 'status is-login; and echo login'; }
 
+# tmux-resurrect#98: a default-command with "&&" or "||"
+test_contents_with_a_default_command() {
+	conf "set -g @resurrect-capture-pane-contents on" "set -g default-command \"test -n 'a b' && export MARK=yes; bash --norc || false\""
+	start_server
+	wait_for 'screen 0: | grep -q "\$"'
+	run_in 0: "echo before"
+	wait_for 'screen 0: | grep -q "^before"' || fail "nothing printed"
+	save; reboot; restore
+	wait_for 'screen 0: | grep -q "^before"' || fail "the contents are gone"
+	run_in 0: 'echo "mark: $MARK"'
+	wait_for 'screen 0: | grep -q "^mark: yes"' || fail "default-command did not run: $(screen 0:)"
+}
+
 # #503 #549 #555
 test_prompts_do_not_pile_up() {
 	conf "set -g @resurrect-capture-pane-contents on"
@@ -54,11 +67,11 @@ test_prompts_do_not_pile_up() {
 test_output_without_a_prompt_is_complete() {
 	conf "set -g @resurrect-capture-pane-contents on"
 	start_server
-	run_in 0: "clear; echo one; echo two; sleep 300"
+	run_in 0: "echo one; echo two; sleep 300"
 	expect_command 0: sleep
 	save
 	tar xzf "$SAVE_DIR/pane_contents.tar.gz" -C "$T"
-	eq "one two" "$(tr '\n' ' ' < "$T/pane_contents/pane-0:0.0" | sed 's/ $//')"
+	eq "one two" "$(tail -n 2 "$T/pane_contents/pane-0:0.0" | sed 's/ *$//' | paste -sd ' ' -)"
 }
 
 test_visible_area_only() {

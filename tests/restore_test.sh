@@ -16,6 +16,7 @@ complex_environment() {
 	tm select-window -t play:2; tm select-window -t play:1
 	tm select-window -t work:7; tm select-window -t work:2
 	tm select-pane -t work:0.0 -T "a title"
+	wait_for_names
 }
 
 check_roundtrip() { # [client]
@@ -150,16 +151,45 @@ test_file_names_do_not_run_commands() {
 	eq "" "$(find "$T" -name pwned)" "files created by a file name"
 }
 
-# The same without /proc, or from a save of the original
+# The same where the arguments are not known exactly, as on macOS
 test_uncertain_command_is_typed_but_not_run() {
 	start_server
+	printf '#!/bin/sh\n[ "$1" ] && echo "less a;touch pwned"\n' > "$PLUGIN_DIR/save_command_strategies/test_$$.sh"
+	chmod +x "$PLUGIN_DIR/save_command_strategies/test_$$.sh"
+	tm set -g @resurrect-save-command-strategy "test_$$"
 	save
-	awk 'BEGIN { FS = OFS = "\t" } $1 == "pane" { $11 = ":less a;touch pwned" } { print }' "$(last_save)" > "$T/edited"
-	cat "$T/edited" > "$(last_save)"
+	rm "$PLUGIN_DIR/save_command_strategies/test_$$.sh"
 	reboot; restore
 	wait_for 'screen 0: | grep -q "less a;touch pwned"' || fail "the command was not typed"
 	sleep 0.3
 	eq "" "$(find "$T" -name pwned)"
+}
+
+# Add-ons replace commands in the save with their own.
+test_command_of_a_hook_is_run() {
+	start_server
+	run_in 0: "less /etc/hosts"
+	expect_command 0: less
+	cat > "$T/hook" <<-'SH'
+		#!/usr/bin/env bash
+		sed 's|less /etc/hosts|MARK=1 . /dev/null 2> /dev/null; touch done-by-hook|' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+	SH
+	chmod +x "$T/hook"
+	tm set -g @resurrect-hook-post-save-layout "$T/hook"
+	save; reboot
+	tm set -g @resurrect-processes '"~^MARK=1 "'
+	restore
+	wait_for '[ -e "$T/work/done-by-hook" ]' || fail "the command did not run: $(screen 0:)"
+}
+
+test_quotes_in_file_names_come_back() {
+	[ -r /proc/self/cmdline ] || skip "needs /proc"
+	start_server
+	echo found > "$T/work/it's; (a) \"file\" \$HOME"
+	run_in 0: "less \"it's; (a) \\\"file\\\" \\\$HOME\""
+	expect_command 0: less
+	save; reboot; restore
+	wait_for 'screen 0: | grep -q "^found"' || fail "$(screen 0:)"
 }
 
 test_changed_base_index() {
@@ -322,6 +352,17 @@ test_first_session_that_is_in_use_stays() {
 	restore
 	eq "0 saved" "$(sessions | tr '\n' ' ' | sed 's/ $//')"
 	expect_command 0: less
+}
+
+# A hook can change what is restored.
+test_hook_before_the_restore() {
+	start_server -s one
+	save; cp "$(last_save)" "$T/one"
+	tm new-session -d -s two; save
+	reboot
+	tm set -g @resurrect-hook-pre-restore-all "cp '$T/one' '$SAVE_DIR/last'"
+	restore
+	eq "one" "$(sessions)"
 }
 
 test_never_overwrite() {

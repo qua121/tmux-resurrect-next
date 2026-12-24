@@ -1,0 +1,63 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        tmux: ["2.7", "2.9a", "3.1c", "3.2a", "3.3a", "3.4", "3.5a", "3.6b", "3.8a"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fish zsh shellcheck libevent-dev libncurses-dev bison autoconf automake pkg-config
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: ~/tmux
+          key: tmux-${{ matrix.tmux }}-${{ runner.os }}-1
+      - name: Build tmux
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          VERSION: ${{ matrix.tmux }}
+        run: |
+          git clone -q --depth 1 --branch "$VERSION" https://github.com/tmux/tmux /tmp/tmux-src
+          cd /tmp/tmux-src
+          sh autogen.sh
+          ./configure --prefix="$HOME/tmux" CFLAGS="-O1 -w -std=gnu99 -fcommon"
+          make -j4 install
+      - run: JOBS=6 TMUX_BIN="$HOME/tmux/bin/tmux" tests/run.sh -v
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: brew install tmux fish
+      # /bin/bash is version 3.2
+      - run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          ln -s /bin/bash "$RUNNER_TEMP/bin/bash"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          bash --version | head -n 1
+          tmux -V
+          JOBS=4 tests/run.sh -v
