@@ -5,7 +5,7 @@
 automatic saving and restoring of
 [tmux-continuum](https://github.com/tmux-plugins/tmux-continuum) built in.
 
-[![tests](https://github.com/@OWNER@/tmux-resurrect-next/actions/workflows/test.yml/badge.svg)](https://github.com/@OWNER@/tmux-resurrect-next/actions/workflows/test.yml)
+[![tests](https://github.com/qua121/tmux-resurrect-next/actions/workflows/test.yml/badge.svg)](https://github.com/qua121/tmux-resurrect-next/actions/workflows/test.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
 
 ![tmux with three sessions is stopped. After "tmux-resurrect restore && tmux attach", the same windows and splits are there again, with vim, the log and the shell as they were.](docs/images/demo.gif)
@@ -20,7 +20,7 @@ In `.tmux.conf`, replace the old plugins:
 ```diff
 -set -g @plugin 'tmux-plugins/tmux-resurrect'
 -set -g @plugin 'tmux-plugins/tmux-continuum'
-+set -g @plugin '@OWNER@/tmux-resurrect-next'
++set -g @plugin 'qua121/tmux-resurrect-next'
 +set -g @continuum-save-interval '15'  # minutes; leave this out to save only by key
 ```
 
@@ -68,11 +68,11 @@ And there is something new:
 With [TPM](https://github.com/tmux-plugins/tpm), add this to `.tmux.conf` and press
 `prefix + I`:
 
-    set -g @plugin '@OWNER@/tmux-resurrect-next'
+    set -g @plugin 'qua121/tmux-resurrect-next'
 
 Without it:
 
-    git clone https://github.com/@OWNER@/tmux-resurrect-next ~/.tmux/plugins/tmux-resurrect-next
+    git clone https://github.com/qua121/tmux-resurrect-next ~/.tmux/plugins/tmux-resurrect-next
 
 and at the end of `.tmux.conf`:
 
@@ -159,9 +159,9 @@ here.
 
 Also in this series:
 
-- [cmatrix-next](https://github.com/@OWNER@/cmatrix-next): the falling characters of "The Matrix" for your terminal
-- [stl-thumb-next](https://github.com/@OWNER@/stl-thumb-next): pictures of 3D models in the file manager
-- [aichat-next](https://github.com/@OWNER@/aichat-next): language models in your terminal, with MCP tools
+- [cmatrix-next](https://github.com/qua121/cmatrix-next): the falling characters of "The Matrix" for your terminal
+- [stl-thumb-next](https://github.com/qua121/stl-thumb-next): pictures of 3D models in the file manager
+- [aichat-next](https://github.com/qua121/aichat-next): language models in your terminal, with MCP tools
 
 ## Credits
 
