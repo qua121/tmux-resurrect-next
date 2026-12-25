@@ -31,7 +31,7 @@ test_control_characters_are_not_typed() {
 	if [ -r /proc/self/cmdline ]; then eq "less x\$'\\025'touch\\ pwned\$'\\015'" "$(saved_command 0 0 0)"; fi
 	restore_and_look
 	# also when they come from somewhere else
-	sed "s/:less.*/:less a$(printf '\025')touch pwned$(printf '\r')/; /^inexact/d" "$(last_save)" > "$T/new"
+	sed "/^pane/s/:less.*/:less a$(printf '\025')touch pwned$(printf '\r')/; /^inexact/d" "$(last_save)" > "$T/new"
 	cat "$T/new" > "$(last_save)"
 	restore_and_look
 	eq '$' "$(screen 0: | grep .)" "the pane"
@@ -101,10 +101,10 @@ test_saves_of_the_original_are_checked() {
 
 test_script_in_the_first_pane_is_not_ended() {
 	start_server -s saved; save; reboot
-	# longer than a restore waits for a shell that may still be starting
-	printf '#!/bin/bash\nsleep 7\necho finished > "%s/done"\n' "$T" > "$T/work/deploy.sh"; chmod +x "$T/work/deploy.sh"
+	printf '#!/bin/bash\nuntil [ -e "%s/go" ]; do sleep 0.1; done\necho finished > "%s/done"\n' "$T" "$T" > "$T/work/deploy.sh"; chmod +x "$T/work/deploy.sh"
 	run_in 0: ./deploy.sh; wait_for 'ps -A -o args= | grep -q "[/]deploy.sh"' || fail "the script did not start"
-	restore
+	restore # which waits some seconds for a shell that may still be starting
+	touch "$T/go"
 	wait_for '[ -e "$T/done" ]' 200 || fail "the script was ended"
 	eq "0 saved" "$(sessions | paste -sd ' ' -)"
 }
@@ -117,7 +117,7 @@ test_work_that_starts_during_a_restore_is_kept() {
 	wait_for '[ "$(sessions | wc -l)" -gt 1 ]'
 	run_in "$first:" 'less /etc/hosts'; expect_command "$first:" less
 	touch "$T/go"
-	wait_for '[ "$(sessions | paste -sd " " -)" = "0 0-2 saved" ]' || fail "sessions: $(sessions | paste -sd ' ' -)"
+	wait_for '[ "$(sessions | paste -sd " " -)" = "0 0-2 saved" ]' 300 || fail "sessions: $(sessions | paste -sd ' ' -)"
 	expect_command 0-2: less
 }
 

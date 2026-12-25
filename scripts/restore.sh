@@ -158,6 +158,25 @@ fix_name() { # session|window, ID, SAVED NAME
 		tmux "rename-$1" -t "$2" -- "$(literal "$(printf '%s' "$3" | sed 's/\\\([\\$]\)/\1/g')")"
 }
 
+# --- layouts ---
+
+# tmux 3.3 and 3.3a crash, with all sessions, when the checksum of a layout is wrong.
+# That happens when a save is damaged.
+is_valid_layout() {
+	local text="${1#*,}" sum=0 code i regex='^[0-9a-f]{4},[0-9]+x[0-9]+,[0-9]+,[0-9]+[][{},0-9x<>a-z:]*$'
+	[[ "$1" =~ $regex ]] || return 1
+	[ "$TMUX_VERSION" = "3.3" ] || return 0
+	for ((i = 0; i < ${#text}; i++)); do
+		printf -v code '%d' "'${text:$i:1}"
+		sum=$(((((sum >> 1) + ((sum & 1) << 15)) + code) & 65535))
+	done
+	[ "$((16#${1%%,*}))" -eq "$sum" ]
+}
+
+apply_layout() { # WINDOW ID, LAYOUT
+	is_valid_layout "$2" && tmux select-layout -t "$1" "$2" >/dev/null
+}
+
 # --- creating sessions, windows and panes ----------------------------------
 
 # Sets PANE_START to the command that shows the saved contents of a pane and then
@@ -272,7 +291,7 @@ restore_panes() {
 # Panes that were missing in a window that is still there.
 extend_window() { # WINDOW ID, LAYOUT
 	# If the window has the saved number of panes again, it fits the saved layout.
-	tmux select-layout -t "$1" "$2" >/dev/null 2>&1
+	apply_layout "$1" "$2" 2>/dev/null
 }
 
 remember_new_window() { # SESSION, WINDOW INDEX, WINDOW ID
@@ -305,7 +324,7 @@ restore_windows() {
 	for ((i = 0; i < ${#WINDOW_ID[@]}; i++)); do
 		id="${WINDOW_ID[$i]}"
 		[ -n "$id" ] || continue
-		tmux select-layout -t "$id" "${WINDOW_LAYOUT[$i]}" >/dev/null
+		apply_layout "$id" "${WINDOW_LAYOUT[$i]}"
 		tmux rename-window -t "$id" -- "$(literal "${WINDOW_NAME[$i]}")"
 		fix_name window "$id" "${WINDOW_NAME[$i]}"
 		if [ "${WINDOW_RENAME[$i]}" = ":" ]; then

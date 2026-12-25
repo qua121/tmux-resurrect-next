@@ -384,3 +384,16 @@ test_restore_hooks() {
 	restore
 	eq "pre-restore-all pre-restore-pane-processes post-restore-all" "$(tr '\n' ' ' < "$T/log" | sed 's/ $//')"
 }
+
+# tmux 3.3a crashes if it gets one of these.
+test_damaged_layouts() {
+	start_server -s work; tm split-window -d -t work:
+	save
+	local layout good; good="$(awk -F '\t' '$1 == "window" { print $7 }' "$(last_save)")"
+	for layout in "" "x" "0000,${good#*,}" "$(printf '%s' "$good" | tr 0-9 1-90)" "${good%?????}"; do
+		LAYOUT="$layout" awk 'BEGIN { FS = OFS = "\t" } $1 == "window" { $7 = ENVIRON["LAYOUT"] } { print }' "$(last_save)" > "$T/new"
+		cat "$T/new" > "$(last_save)"
+		reboot; restore
+		eq "work 2" "$(tm list-windows -a -F '#{session_name} #{window_panes}')" "session and panes with the layout '$layout'"
+	done
+}
