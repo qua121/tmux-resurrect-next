@@ -308,6 +308,7 @@ test_lost_pane_comes_back() {
 	start_server -s 0
 	tm split-window -d -h -t 0:0 -c /usr; tm split-window -d -h -t 0:0 -c /etc
 	tm new-window -d
+	wait_for_names
 	local before; before="$(state)"
 	save
 	tm kill-pane -t 0:0.2

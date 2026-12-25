@@ -224,7 +224,8 @@ layout_of() { # SESSION, WINDOW INDEX
 }
 
 restore_panes() {
-	local i session window dir window_id="" pane_id="" previous=""
+	local i session window dir command window_id="" pane_id="" previous=""
+	PANE_START_LATER=()
 	for ((i = 0; i < ${#PANE_ID[@]}; i++)); do
 		session="${PANE_SESSION[$i]}" window="${PANE_WINDOW[$i]}" dir="${PANE_DIR[$i]}"
 		dir="${dir/#\~/$HOME}"
@@ -238,13 +239,17 @@ restore_panes() {
 			fi
 		fi
 		pane_existed "$session" "$window" "${PANE_INDEX[$i]}" && continue
+		# Contents wait until the pane has its final size. In a smaller one, the first
+		# lines would end up in the history.
 		find_pane_start "$session" "$window" "${PANE_INDEX[$i]}"
+		PANE_START_LATER[$i]="$PANE_START"
+		command="${PANE_START:+cat}"
 		if [ -n "$pane_id" ]; then
-			create_pane "$pane_id" "$dir" "$PANE_START" || continue
+			create_pane "$pane_id" "$dir" "$command" || continue
 			[ -n "$window_id" ] && extend_window "$window_id" "$(layout_of "$session" "$window")"
 		else
 			[ -n "$(session_id "$session")" ] || create_session "$session" "$(layout_of "$session" "$window")" || continue
-			create_window "$(session_id "$session")" "$window" "$dir" "$PANE_START" || continue
+			create_window "$(session_id "$session")" "$window" "$dir" "$command" || continue
 			remember_new_window "$session" "$window" "${NEW_IDS#* }"
 		fi
 		pane_id="${NEW_IDS%% *}"
@@ -296,6 +301,14 @@ restore_windows() {
 		else
 			tmux set-window-option -t "$id" automatic-rename "${WINDOW_RENAME[$i]}"
 		fi >/dev/null
+	done
+}
+
+restore_contents() {
+	local i
+	for ((i = 0; i < ${#PANE_ID[@]}; i++)); do
+		[ -n "${PANE_ID[$i]}" ] && [ -n "${PANE_START_LATER[$i]}" ] &&
+			tmux respawn-pane -k -t "${PANE_ID[$i]}" -c "$(literal "${PANE_DIR[$i]/#\~/$HOME}")" "${PANE_START_LATER[$i]}"
 	done
 }
 
@@ -417,6 +430,7 @@ restore_all() {
 	fi
 	restore_panes
 	restore_windows
+	restore_contents
 	restore_titles
 	remove_placeholders
 	execute_hook "pre-restore-pane-processes"

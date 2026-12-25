@@ -107,16 +107,16 @@ test_save_from_before_the_restart_is_kept() {
 }
 
 test_no_save_during_a_restore() {
-	conf "set -g @continuum-save-interval 1s"
 	start_server -s 0
 	local i
 	for i in 1 2 3 4 5 6 7 8; do tm new-window -d; done
 	save
 	reboot
-	tm set -g @resurrect-hook-pre-restore-all "touch '$T/started'"
+	# Periodic saves start in the middle of a slow restore.
+	tm set -g @resurrect-hook-pre-restore-all "touch '$T/started'; tmux set -g @continuum-save-interval 1s; '$PLUGIN_DIR/resurrect.tmux'"
 	tm set -g @resurrect-hook-pre-restore-pane-processes "sleep 2.5"
 	restore
-	sleep 0.5
+	wait_for '[ -n "$(find "$SAVE_DIR" -name "*.txt" -newer "$T/started")" ]' 40
 	# whatever was saved since then has all nine windows
 	eq "" "$(find "$SAVE_DIR" -name '*.txt' -newer "$T/started" -exec sh -c 'grep -c ^window "$1"' _ {} \; | grep -v '^9$')"
 }

@@ -36,6 +36,22 @@ test_contents_with_zsh() { contents_come_back zsh '[[ -o login ]] && echo login'
 # #217 #526 #528 #538 #580
 test_contents_with_fish() { contents_come_back fish 'status is-login; and echo login'; }
 
+test_screens_look_the_same() {
+	conf "set -g @resurrect-capture-pane-contents on"
+	start_server -s s -x 104 -y 27
+	tm split-window -h -l 42 -t s:0; tm split-window -v -l 13 -t s:0.1; tm split-window -v -l 5 -t s:0.2
+	local i before
+	for i in 0 1 2 3; do
+		wait_for "screen s:0.$i | grep -q '\\$'"
+		run_in "s:0.$i" "seq -f 'a line that is longer than the pane is wide: %g' 1 $((i * 4 + 3))"
+		wait_for "screen s:0.$i | grep -q '$((i * 4 + 3))\$'" || fail "nothing printed"
+	done
+	before="$(for i in 0 1 2 3; do screen "s:0.$i"; done)"
+	save; reboot; restore
+	for i in 0 1 2 3; do wait_for "screen s:0.$i | grep . | tail -n 1 | grep -q '^\\$'" || fail "no prompt in pane $i"; done
+	eq "$before" "$(for i in 0 1 2 3; do screen "s:0.$i"; done)"
+}
+
 # tmux-resurrect#98: a default-command with "&&" or "||"
 test_contents_with_a_default_command() {
 	conf "set -g @resurrect-capture-pane-contents on" "set -g default-command \"test -n 'a b' && export MARK=yes; bash --norc || false\""
