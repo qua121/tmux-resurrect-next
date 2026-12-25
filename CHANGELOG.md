@@ -46,9 +46,10 @@ saves are those of v4.0.0.
   one of its first pane. (#90, #336, #364, #477)
 - Sessions keep their order. (#476)
 - `base-index` can change between a save and a restore.
-- Pane contents do not get lost with fish and slow shells, zsh and fish are login
-  shells, prompts do not pile up, and `default-command` can contain `&&`. (#98, #217,
-  #496, #497, #503, #526, #528, #538, #549, #555, #580)
+- A pane whose contents are restored looks exactly as before. They do not get lost
+  with fish and slow shells, the first lines do not scroll out of view, prompts do not
+  pile up, zsh and fish are login shells, and `default-command` can contain `&&`. (#98,
+  #217, #496, #497, #503, #526, #528, #538, #549, #555, #580)
 - Programs are recognized when they were started with their full path. (#247, #353,
   #530)
 - Arguments of `->` commands with `*` are kept as they were. (#587, #588, #604)

@@ -8,7 +8,7 @@ automatic saving and restoring of
 [![tests](https://github.com/@OWNER@/tmux-resurrect-next/actions/workflows/test.yml/badge.svg)](https://github.com/@OWNER@/tmux-resurrect-next/actions/workflows/test.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
 
-![tmux with three sessions is stopped and started again. One command brings back the windows, the splits, the directories and the running programs.](docs/images/demo.gif)
+![tmux with three sessions is stopped. After "tmux-resurrect restore && tmux attach", the same windows and splits are there again, with vim, the log and the shell as they were.](docs/images/demo.gif)
 
 It is a drop-in replacement: the same options, keys, hooks and add-ons work, and
 the saves you already have can still be restored.
@@ -42,7 +42,7 @@ with the numbers of the original issues:
 | `work` was not restored if there was a `work-2` | #304 #596 |
 | Panes got lost in windows with many of them | #223 #437 #492 |
 | Active windows and panes came back only while a client was attached | #322 #384 #535 |
-| Pane contents went missing, most often with fish | #217 #526 #538 |
+| Pane contents went missing, most often with fish, or scrolled out of view | #217 #526 #538 |
 | `vim "my file.txt"` came back as `vim my file.txt` | #60 #292 #499 #540 |
 | The wrong program was saved for a pane | #253 #392 #467 #590 |
 | Saving took seconds and could keep the CPU busy | #379 #383 #544 |
