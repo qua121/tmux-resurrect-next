@@ -161,11 +161,12 @@ fix_name() { # session|window, ID, SAVED NAME
 # --- layouts ---
 
 # tmux 3.3 and 3.3a crash, with all sessions, when the checksum of a layout is wrong.
-# That happens when a save is damaged.
-is_valid_layout() {
-	local text="${1#*,}" sum=0 code i regex='^[0-9a-f]{4},[0-9]+x[0-9]+,[0-9]+,[0-9]+[][{},0-9x<>a-z:]*$'
-	[[ "$1" =~ $regex ]] || return 1
+# That happens when a save is damaged, or comes from tmux 3.8, which writes JSON.
+# Other versions report an error.
+is_safe_layout() {
+	local text="${1#*,}" sum=0 code i regex='^[0-9a-f]{4},[0-9]+x[0-9]+,'
 	[ "$TMUX_VERSION" = "3.3" ] || return 0
+	[[ "$1" =~ $regex ]] || return 1
 	for ((i = 0; i < ${#text}; i++)); do
 		printf -v code '%d' "'${text:$i:1}"
 		sum=$(((((sum >> 1) + ((sum & 1) << 15)) + code) & 65535))
@@ -174,7 +175,7 @@ is_valid_layout() {
 }
 
 apply_layout() { # WINDOW ID, LAYOUT
-	is_valid_layout "$2" && tmux select-layout -t "$1" "$2" >/dev/null
+	is_safe_layout "$2" && tmux select-layout -t "$1" "$2" >/dev/null
 }
 
 # --- creating sessions, windows and panes ----------------------------------
@@ -220,11 +221,14 @@ new_session() { # NAME, DIRECTORY, SIZE
 }
 
 create_session() { # NAME, LAYOUT OF ITS FIRST WINDOW, DIRECTORY OF ITS FIRST PANE
-	local path size ids regex='^[0-9]+x[0-9]+$'
+	local path size="80x24" ids regex='^[0-9a-f]+,([0-9]+x[0-9]+),' regex_json='"w":([0-9]+),"h":([0-9]+)'
 	path="$(saved_path_of "$1")"
 	path="${path:-$3}"
-	size="${2#*,}" size="${size%%,*}" # "b25d,200x50,0,0..." -> "200x50"
-	[[ "$size" =~ $regex ]] || size="80x24"
+	if [[ "$2" =~ $regex ]]; then # b25d,200x50,0,0...
+		size="${BASH_REMATCH[1]}"
+	elif [[ "$2" =~ $regex_json ]]; then # {"V":2,"L":{"t":"p","w":200,"h":50...
+		size="${BASH_REMATCH[1]}x${BASH_REMATCH[2]}"
+	fi
 	# Before tmux 3.7 a session name could not contain "." or ":".
 	ids="$(new_session "$1" "${path:-$HOME}" "$size" || new_session "${1//[.:]/_}" "${path:-$HOME}" "$size")"
 	[ -n "$ids" ] || return

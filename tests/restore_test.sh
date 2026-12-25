@@ -390,7 +390,8 @@ test_damaged_layouts() {
 	start_server -s work; tm split-window -d -t work:
 	save
 	local layout good; good="$(awk -F '\t' '$1 == "window" { print $7 }' "$(last_save)")"
-	for layout in "" "x" "0000,${good#*,}" "$(printf '%s' "$good" | tr 0-9 1-90)" "${good%?????}"; do
+	for layout in "" "x" "0000,${good#*,}" "$(printf '%s' "$good" | tr 0-9 1-90)" "${good%?????}" \
+		'{"V":2,"L":{"t":"v","w":200,"h":50,"x":0,"y":0,"c":[]}}' '5dd6,200x50,0,0{100x50,0,0,0,99x50,101,0,1}'; do
 		LAYOUT="$layout" awk 'BEGIN { FS = OFS = "\t" } $1 == "window" { $7 = ENVIRON["LAYOUT"] } { print }' "$(last_save)" > "$T/new"
 		cat "$T/new" > "$(last_save)"
 		reboot; restore
