@@ -85,5 +85,9 @@ status_off_style_wrap_option="@continuum-status-off-wrap-style"
 
 # --- internal state, kept in the tmux server ---
 
+# Set in every session that came from a save.
+restored_option="@resurrect-restored"
+# Set when the automatic restore of this server has happened, or is not wanted.
+auto_restore_done_option="@resurrect-auto-restore-done"
 lock_option="@resurrect-lock"
 background_pid_option="@resurrect-background-pid"

@@ -90,8 +90,9 @@ directories, zoomed panes, the active and last window, grouped sessions, and
 [the programs that ran in the panes](docs/restoring_programs.md), if they are on a
 list.
 
-Restoring leaves alone what is already there. The only exception is a tmux server
-that was just started: its one empty session makes room for the saved ones.
+Restoring leaves alone what is already there. The only exception is the one empty
+session of a tmux server that was just started: it makes room for the saved ones, unless
+you have begun to work in it.
 
 ### Options
 
@@ -132,15 +133,16 @@ a command:
   with the tools of the system.
 - Jobs that run in the background of a shell are not saved. They used to come back
   in the foreground.
-- macOS and the BSDs do not tell where an argument of a program ends. If running a
-  saved command could do something else than before, it is typed into the pane but
-  waits for you to press Enter.
+- If running a saved command could do something else than before, it is
+  [typed into the pane, but waits for you to press Enter](docs/restoring_programs.md#commands-that-are-typed-but-not-run).
+  This happens on macOS and the BSDs, which do not tell where an argument ends, and when
+  an argument contains something like a line break.
 
 ## Tests
 
     tests/run.sh
 
-runs about 100 tests, each in a tmux server of its own, so your sessions are not
+runs about 130 tests, each in a tmux server of its own, so your sessions are not
 touched. They pass with tmux 2.7, 2.8, 2.9a, 3.0a, 3.1c, 3.2a, 3.3a, 3.4, 3.5a,
 3.6b, 3.7c and 3.8a. `PLUGIN_DIR=/path/to/tmux-resurrect tests/run.sh` runs them
 against the original.
@@ -149,11 +151,16 @@ against the original.
 
 Claude, an AI by Anthropic, writes the code, sorts the issues and checks the
 project every month. The owner of the repository approves what is released. Every
-change has a test, and the whole plugin is about 1300 lines of shell script that
+change has a test, and the whole plugin is about 2000 lines of shell script that
 you can read.
 
 If the original comes back to life, this project will offer it everything that is
 here.
+
+Also in this series: [cmatrix-next](https://github.com/@OWNER@/cmatrix-next), the falling
+characters of "The Matrix" for your terminal, and
+[stl-thumb-next](https://github.com/@OWNER@/stl-thumb-next), pictures of 3D models for
+file managers.
 
 ## Credits
 

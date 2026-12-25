@@ -43,7 +43,9 @@ main() {
 	set_default_strategies
 	set_script_path_options
 	set_status_placeholder
-	tmux run-shell -b "exec '$CURRENT_DIR/scripts/background.sh'"
+	# Not with run-shell: tmux would report over a pane how it ends, and wait for it
+	# before it exits.
+	RESURRECT_UMASK="$USER_UMASK" "$CURRENT_DIR/scripts/background.sh" </dev/null >/dev/null 2>&1 &
 }
 main
 exit 0

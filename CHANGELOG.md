@@ -23,8 +23,8 @@ saves are those of v4.0.0.
   #591, #603)
 - Programs that tmux started itself, as in `tmux new-window htop`, are saved. (#338,
   #517)
-- On Linux, arguments with spaces and quotes are saved correctly. (#60, #162, #292,
-  #499, #540)
+- On Linux, arguments with spaces and quotes are saved correctly, with a backslash where
+  the shell needs one. (#60, #162, #292, #499, #540)
 - Saves work when tmux was started without a locale. (#568)
 - Empty pane titles no longer mix up the fields of a save. (#415, #564, #581, #583,
   #602)
@@ -47,12 +47,15 @@ saves are those of v4.0.0.
 - Sessions keep their order. (#476)
 - `base-index` can change between a save and a restore.
 - A pane whose contents are restored looks exactly as before. They do not get lost
-  with fish and slow shells, the first lines do not scroll out of view, prompts do not
-  pile up, zsh and fish are login shells, and `default-command` can contain `&&`. (#98,
+  with fish and slow shells, the first lines do not scroll out of view, prompts of one
+  line do not pile up, zsh and fish are login shells, and `default-command` can contain
+  `&&`. (#98,
   #217, #496, #497, #503, #526, #528, #538, #549, #555, #580)
 - Programs are recognized when they were started with their full path. (#247, #353,
   #530)
 - Arguments of `->` commands with `*` are kept as they were. (#587, #588, #604)
+- A command line that could do something else than before is typed, but not run. File
+  names with special characters are never taken for a command.
 - When several `->` entries match, the longest match counts.
 - `vim -S file` keeps its session file. (#378)
 - What exists is not renamed or resized, and does not lose the focus.

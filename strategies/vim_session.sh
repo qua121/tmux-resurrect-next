@@ -11,10 +11,8 @@ DIRECTORY="$2"
 PROGRAM="${PROGRAM:-vim}"
 
 session_file_of_the_command() {
-	local rest=" $ORIGINAL_COMMAND "
-	[[ "$rest" == *" -S "* ]] || return
-	rest="${rest#* -S }"
-	printf '%s' "${rest%% *}"
+	local regex=' -S (([^ \]|\\.)+)'
+	[[ " $ORIGINAL_COMMAND " =~ $regex ]] && printf '%s' "${BASH_REMATCH[1]}" | sed 's/\\\(.\)/\1/g'
 }
 
 main() {

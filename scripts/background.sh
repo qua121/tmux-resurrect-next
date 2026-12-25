@@ -22,11 +22,30 @@ take_over() {
 	local old
 	old="$(get_tmux_option "$background_pid_option" "")"
 	tmux set-option -gq "$background_pid_option" "$$"
-	[ -n "$old" ] && [ "$old" != "$$" ] && ps -o args= -p "$old" 2>/dev/null | grep -q "background.sh" && kill "$old"
+	[ -n "$old" ] && [ "$old" != "$$" ] && is_background_script "$old" && kill "$old"
 }
 
-is_still_in_charge() {
-	[ "$(server)" = "$SERVER" ] && [ "$(get_tmux_option "$background_pid_option" "")" = "$$" ]
+is_background_script() { ps -o args= -p "$1" 2>/dev/null | grep -q "background.sh"; } # PID
+
+# Another server does not have this option, and neither has one that is gone.
+is_still_in_charge() { [ "$(tmux show-option -gqv "$background_pid_option" 2>/dev/null)" = "$$" ]; }
+
+# tmux reads its configuration before it creates the first session. A session that is
+# restored in that time would get in the way of `tmux new -s NAME`.
+wait_for_a_session() {
+	local tries=0
+	until [ -n "$(tmux list-sessions 2>/dev/null)" ]; do
+		is_still_in_charge || return 1
+		if [ "$tries" -lt 50 ]; then
+			sleep 0.1
+		else
+			# With exit-empty off, there can be a server without a session. Its
+			# configuration has been read by now.
+			[ -n "$(server)" ] && return
+			sleep 2
+		fi
+		tries=$((tries + 1))
+	done
 }
 
 # Servers with the same save directory would overwrite each other's saves, so
@@ -34,9 +53,11 @@ is_still_in_charge() {
 owner_file() { printf '%s' "$RESURRECT_DIR/.server"; }
 
 another_server_is_in_charge() {
-	local owner socket
+	local owner socket pid
 	{ IFS= read -r owner; IFS= read -r socket; } 2>/dev/null < "$(owner_file)" || return 1
-	[ "$owner" != "$SERVER" ] && [ "$(command tmux -S "$socket" display-message -p "#{pid} #{start_time}" 2>/dev/null)" = "$owner" ]
+	[ "$owner" != "$SERVER" ] && [ "$socket" != "$RESURRECT_SOCKET" ] || return 1
+	pid="$(command tmux -S "$socket" show-option -gqv "$background_pid_option" 2>/dev/null)"
+	[ -n "$pid" ] && is_background_script "$pid"
 }
 
 claim_directory() {
@@ -57,16 +78,14 @@ claim_directory() {
 server_just_started() {
 	local delay
 	delay="$(get_tmux_option "$auto_restore_max_delay_option" "$default_auto_restore_max_delay")"
-	[ "$(($(date +%s) - ${SERVER#* }))" -le "$delay" ]
+	[ "$((STARTED - ${SERVER#* }))" -le "$delay" ]
 }
 
 restore_on_start() {
 	[ "$(get_tmux_option "$auto_restore_option" "off")" = "on" ] && [ ! -f "$auto_restore_halt_file" ] || return
-	[ -f "$(last_resurrect_file)" ] || return
-	# The configuration may not be read to its end yet, and the first session may
-	# not be there.
-	sleep 1
-	"$CURRENT_DIR/restore.sh"
+	[ -z "$(get_tmux_option "$auto_restore_done_option" "")" ] && [ -f "$(last_resurrect_file)" ] || return
+	tmux set-option -g "$auto_restore_done_option" 1
+	run_script restore.sh
 }
 
 # --- periodic save ---
@@ -90,7 +109,7 @@ save_periodically() {
 		last="$(get_tmux_option "$last_save_time_option" "0")"
 		wait=$((last + seconds - $(date +%s)))
 		if [ "$wait" -le 0 ]; then
-			"$CURRENT_DIR/save.sh" quiet
+			run_script save.sh quiet
 			# also after a failed save, to not try again all the time
 			tmux set-option -gq "$last_save_time_option" "$(date +%s)"
 		else
@@ -102,12 +121,12 @@ save_periodically() {
 }
 
 main() {
-	exec >/dev/null 2>&1
+	STARTED="$(date +%s)"
 	RESURRECT_SOCKET="${TMUX%%,*}"
-	export RESURRECT_SOCKET
+	take_over
+	wait_for_a_session || return
 	SERVER="$(server)"
 	[ -n "$SERVER" ] || return
-	take_over
 	find_resurrect_dir
 	[ "$(interval)" -gt 0 ] || [ "$(get_tmux_option "$auto_restore_option" "off")" = "on" ] || return
 	claim_directory || return

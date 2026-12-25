@@ -48,15 +48,24 @@ contains space-separated list of additional programs to restore.
   This option is primarily useful for experimentation (e.g., to find out which
   program is recognized in a pane).
 
+- Entries are compared with the command line as `ps` shows it: `"~watch ls -l"` also
+  matches `watch 'ls -l'`.
+
 - When several entries match a command, the one that matches the longest part of it
   is used. So `"~yarn test"` and `"~yarn test-it"` can both have their own `->`.
 
 ### Commands that are typed but not run
 
 Linux tells exactly which arguments a program was started with. macOS and the BSDs
-do not: `less "a; b.txt"` looks like `less a; b.txt` there. When such a command
-contains characters that mean something to the shell, it is typed into the pane, and
-you decide whether to press Enter.
+do not: `less "a; b.txt"` looks like `less a; b.txt` there, and in the saves of the
+original tmux-resurrect. When such a command contains characters that mean something to
+the shell, it is typed into the pane, and you decide whether to press Enter.
+
+The same happens to arguments with a line break or another control character, and in
+shells that do not know the backslash (nushell, elvish, xonsh, PowerShell) to all
+arguments that need one.
+
+What you write yourself, after a `->` or in a [hook](hooks.md), is always run.
 
 ### Clarifications <a name="clarfications"></a>
 

@@ -51,7 +51,7 @@ test_saves_at_the_same_time() {
 }
 
 test_unchanged_environment_is_saved_once() {
-	start_server
+	start_server; wait_for_names
 	save; sleep 1.1; save
 	eq 1 "$(backups)" "number of files"
 }
@@ -118,7 +118,7 @@ test_line_breaks_in_arguments() {
 	run_in 0: "python3 -c \$'import time\\ntime.sleep(300)'"
 	wait_for '[ "$(tm display-message -p -t 0: "#{pane_current_command}")" != bash ]' || fail "python did not start"
 	save
-	if [ -r /proc/self/cmdline ]; then eq "python3 -c 'import time'\$'\n''time.sleep(300)'" "$(saved_command 0 0 0)"; fi
+	if [ -r /proc/self/cmdline ]; then eq "python3 -c import\\ time\$'\n'time.sleep\\(300\\)" "$(saved_command 0 0 0)"; fi
 	contains "$(cat "$(last_save)")" "$(printf 'inexact\t0\t0\t0\t:python3 -c ')"
 	eq 1 "$(grep -c '^pane' "$(last_save)")" "pane lines"
 	eq "" "$(grep -vE '^(pane|window|session|state|inexact)' "$(last_save)")" "stray lines in the save"
@@ -132,7 +132,7 @@ test_arguments_with_spaces() {
 	run_in 0: "less \"my file's; name.txt\""
 	expect_command 0: less
 	save
-	eq "less 'my file'\\''s; name.txt'" "$(saved_command 0 0 0)"
+	eq "less my\\ file\\'s\\;\\ name.txt" "$(saved_command 0 0 0)"
 }
 
 # npm and others replace their name, which leaves empty arguments
@@ -236,4 +236,14 @@ test_other_save_command_strategies() {
 		save
 		eq "less /etc/hosts" "$(saved_command 0 0 0 | sed 's/ $//')" "$strategy"
 	done
+}
+
+test_line_break_in_a_directory() {
+	mkdir -p "$T/work/a${NL:=$(printf '\nx')}b"
+	start_server -s zero; tm new-session -d -s one
+	run_in one: 'cd a*'; wait_for '[ "$(tm display-message -p -t one: "#{pane_current_path}" | head -n 1)" != "$T/work" ]'
+	tm new-window -d -t one:
+	save
+	eq "" "$(grep -vE '^(pane|window|session|state|inexact)' "$(last_save)")" "stray lines in the save"
+	eq "one one zero" "$(awk -F '\t' '$1 == "pane" { print $2 }' "$(last_save)" | sort | paste -sd ' ' -)" "sessions of the panes"
 }

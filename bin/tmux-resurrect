@@ -41,7 +41,6 @@ while getopts "L:S:h" option; do
 	esac
 done
 shift $((OPTIND - 1))
-export RESURRECT_SOCKET
 
 # shellcheck source=../scripts/variables.sh
 source "$CURRENT_DIR/variables.sh"
@@ -58,21 +57,33 @@ need_tmux() {
 
 restore() {
 	local session status=0
-	# This reads the configuration and with it the options of the plugin.
-	is_running || tmux new-session -d -c "$HOME" || exit
+	if ! is_running; then
+		# This reads the configuration and with it the options of the plugin. It must
+		# not restore the last save on its own now.
+		(umask "$USER_UMASK"; tmux new-session -d -c "$HOME" \; set-option -g "$auto_restore_done_option" 1) || exit
+	fi
 	find_resurrect_dir
 	case "$1" in
-		"") "$CURRENT_DIR/restore.sh" terminal ;;
-		--previous) "$CURRENT_DIR/restore.sh" --file "$(previous_resurrect_file)" terminal ;;
-		--file) "$CURRENT_DIR/restore.sh" --file "$2" terminal ;;
+		"") run_script restore.sh terminal ;;
+		--previous) run_script restore.sh --file "$(previous_resurrect_file)" terminal ;;
+		--file) run_script restore.sh --file "$2" terminal ;;
 		-*) usage >&2; exit 2 ;;
 		*)
 			for session; do
-				"$CURRENT_DIR/restore.sh" --session "$session" terminal || status=1
+				run_script restore.sh --session "$session" terminal || status=1
 			done
 			return "$status"
 			;;
 	esac
+}
+
+find_saves() {
+	find_resurrect_dir
+	[ -n "$(all_resurrect_files | head -n 1)" ] && return
+	echo "There is no save in $RESURRECT_DIR." >&2
+	# The configuration is read by the server only.
+	is_running || echo "If $resurrect_dir_option is set to another directory: start tmux first." >&2
+	exit 1
 }
 
 list_sessions() {
@@ -103,10 +114,10 @@ list_saves() {
 command="$1"
 [ "$#" -gt 0 ] && shift
 case "$command" in
-	save) need_tmux; exec "$CURRENT_DIR/save.sh" terminal ;;
+	save) need_tmux; run_script save.sh terminal ;;
 	restore) restore "$@" ;;
-	sessions) find_resurrect_dir; list_sessions ;;
-	list) find_resurrect_dir; list_saves ;;
+	sessions) find_saves; list_sessions ;;
+	list) find_saves; list_saves ;;
 	"" | help | --help) usage ;;
 	*) usage >&2; exit 2 ;;
 esac

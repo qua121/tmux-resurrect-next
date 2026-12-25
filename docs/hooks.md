@@ -12,8 +12,12 @@ A hook is a command of yours that runs during a save or a restore. Set it in
 | `@resurrect-hook-pre-restore-pane-processes` | when all sessions, windows and panes are there, before the programs are started |
 | `@resurrect-hook-post-restore-all` | after a restore |
 
-Error messages of a hook go to `save.log` or `restore.log` in the
-[directory of the saves](save_dir.md).
+Error messages of a hook go to `tmux_resurrect_save.log` or
+`tmux_resurrect_restore.log` in the [directory of the saves](save_dir.md).
+
+A hook that changes the save file finds the command line of a pane in the last field of
+its [line](save_dir.md#the-format). Special characters in it have a backslash, as in
+`less my\ file.txt`. What a hook puts there is run as it is.
 
 ### Example
 

@@ -12,8 +12,29 @@ NL=$'\n'
 d=$'\t'   # separates the fields in a save file
 u=$'\037' # separates fields inside the scripts: `read` merges empty fields at a tab
 
-# Saves can hold passwords that were typed or shown in a pane.
+# Saves can hold passwords that were typed or shown in a pane. Hooks and a tmux
+# server that we start get the umask of the user.
+USER_UMASK="${RESURRECT_UMASK:-$(umask)}"
 umask 077
+
+# The server to talk to, if it is not the one we were started in. Hooks and what
+# they start have to use the same one.
+if [ -n "$RESURRECT_SOCKET" ] && [ "${TMUX%%,*}" != "$RESURRECT_SOCKET" ]; then
+	export TMUX="$RESURRECT_SOCKET,0,0"
+	unset TMUX_PANE
+	# shellcheck disable=SC2034 # used by restore.sh
+	OTHER_SERVER=1
+fi
+
+# These two are for our own scripts only. In the environment of a tmux server they
+# would get into every pane.
+export -n RESURRECT_SOCKET RESURRECT_UMASK
+
+run_script() { # NAME, ARGUMENTS
+	local script="$CURRENT_DIR/$1"
+	shift
+	RESURRECT_SOCKET="$RESURRECT_SOCKET" RESURRECT_UMASK="$USER_UMASK" "$script" "$@"
+}
 
 # Always talk UTF-8 to tmux. A server that was started without a locale (systemd,
 # launchd, cron) otherwise turns tabs and all non-ASCII characters into "_".
@@ -117,8 +138,8 @@ finish() { # STATUS
 
 # Error messages of tmux and of hooks would cover the pane after a key press.
 # They go to a file next to the saves instead.
-keep_errors_in() { # FILE NAME
-	[ -d "$RESURRECT_DIR" ] && [ -w "$RESURRECT_DIR" ] && exec 2> "$RESURRECT_DIR/$1"
+keep_errors_in() { # NAME
+	[ -d "$RESURRECT_DIR" ] && [ -w "$RESURRECT_DIR" ] && exec 2> "$RESURRECT_DIR/${RESURRECT_FILE_PREFIX}_$1.log"
 }
 
 # --- one save or restore at a time -----------------------------------------
@@ -229,5 +250,7 @@ execute_hook() {
 	shift
 	[ -n "$hook" ] || return 0
 	[ "$#" -gt 0 ] && printf -v args '%q ' "$@"
+	umask "$USER_UMASK"
 	eval "$hook $args"
+	umask 077
 }

@@ -89,3 +89,34 @@ test_mosh_strategy() {
 test_strategy_option_applies_to_full_paths() {
 	eq "/none/irb  x" "$(typed 'irb' '/none/irb RBENV_VERSION=1.9.3 x')"
 }
+
+# What the wiki of NixOS and many configurations have
+test_hook_that_shortens_commands() {
+	[ -r /proc/self/cmdline ] || skip "needs /proc"
+	conf "set -g @resurrect-hook-post-save-all 'sed -i \"s| --cmd .*-vim-pack-dir||g\" \"\$(readlink -f ~/.local/share/tmux/resurrect/last)\"'"
+	start_server
+	fake_program nvim
+	run_in 0: "nvim --cmd 'set packpath^=/nix/store/a-vim-pack-dir' notes.txt"; expect_command 0: nvim
+	save
+	lacks "$(cat "$(last_save)")" "vim-pack-dir"
+	eq "nvim notes.txt" "$(saved_command 0 0 0)"
+}
+
+# Entries are written for what `ps` shows.
+test_entry_for_arguments_with_spaces() {
+	command -v watch >/dev/null || skip "watch is not installed"
+	conf "set -g @resurrect-processes '\"~watch ls -l\"'"
+	start_server
+	run_in 0: "watch 'ls -l'"; expect_command 0: watch
+	save; reboot; restore
+	expect_command 0: watch
+}
+
+# python3 /usr/bin/xonsh
+test_shell_written_in_python() {
+	printf 'import subprocess, sys, time\nsubprocess.call(["less", "/etc/hosts"])\ntime.sleep(60)\n' > "$T/bin/xonsh"
+	start_server -s work "python3 '$T/bin/xonsh'"
+	wait_for 'ps -A -o args= | grep -q "^less /etc/hosts"' || fail "less did not start"
+	save
+	eq "less /etc/hosts" "$(saved_command work 0 0)"
+}

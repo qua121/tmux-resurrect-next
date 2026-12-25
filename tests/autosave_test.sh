@@ -106,6 +106,8 @@ test_save_from_before_the_restart_is_kept() {
 	contains "$(sessions)" "precious"
 }
 
+saves_since() { find "$SAVE_DIR" -name '*.txt' -newer "$T/started" -exec sh -c 'grep -c ^window "$1"' _ {} \;; }
+
 test_no_save_during_a_restore() {
 	start_server -s 0
 	local i
@@ -116,9 +118,10 @@ test_no_save_during_a_restore() {
 	tm set -g @resurrect-hook-pre-restore-all "touch '$T/started'; tmux set -g @continuum-save-interval 1s; '$PLUGIN_DIR/resurrect.tmux'"
 	tm set -g @resurrect-hook-pre-restore-pane-processes "sleep 2.5"
 	restore
-	wait_for '[ -n "$(find "$SAVE_DIR" -name "*.txt" -newer "$T/started")" ]' 40
-	# whatever was saved since then has all nine windows
-	eq "" "$(find "$SAVE_DIR" -name '*.txt' -newer "$T/started" -exec sh -c 'grep -c ^window "$1"' _ {} \; | grep -v '^9$')"
+	wait_for '[ -n "$(saves_since)" ]' 40
+	# Whatever was saved since then has all nine windows. (One that is being written has
+	# none for a moment.)
+	wait_for '[ -z "$(saves_since | grep -v "^9$")" ]' || fail "windows in the saves: $(saves_since | paste -sd ' ' -)"
 }
 
 # c#28 c#154: the status line shows the interval
@@ -143,4 +146,48 @@ test_status_line_without_placeholder_is_not_touched() {
 	load_plugin
 	eq "$before" "$(tm show-options -gv status-right)"
 	lacks "$before" '\\\'
+}
+
+# The configuration of a new server that loads the plugin and then takes its time
+slow_configuration() { conf "$@" "run-shell \"'$PLUGIN_DIR/resurrect.tmux'\"" "run-shell 'sleep 1'"; }
+
+test_restore_waits_for_the_configuration() {
+	start_server -s work; save; stop_server
+	slow_configuration "set -g @continuum-restore on"
+	eq "" "$(tm new-session -d -s work 2>&1)" "message of tmux new -s work"
+	wait_for '[ -n "$(tm show-option -qv -t work @resurrect-restored)" ]' 200 || fail "nothing was restored"
+	wait_for '[ "$(sessions)" = work ]' || fail "sessions: $(sessions)"
+	stop_server
+	tm new-session -d
+	wait_for '[ "$(sessions)" = work ]' 200 || fail "sessions: $(sessions)"
+}
+
+test_periodic_save_with_a_slow_configuration() {
+	slow_configuration "set -g @continuum-save-interval 1s"
+	tm new-session -d -s work
+	wait_for '[ -s "$(last_save)" ]' 200 || fail "nothing was saved"
+}
+
+test_server_without_sessions() {
+	conf "set -g exit-empty off" "set -g @continuum-save-interval 1s"
+	start_server -s first
+	wait_for '[ -s "$(last_save)" ]' 200 || fail "nothing was saved"
+	tm kill-session -t first; sleep 1.5
+	contains "$(cat "$(last_save)")" first
+	tm new-session -d -s second
+	wait_for 'grep -q second "$(last_save)"' 200 || fail "saving has stopped"
+}
+
+test_nothing_is_shown_when_the_configuration_is_loaded_again() {
+	conf "set -g @continuum-save-interval 1s"
+	start_server; attach
+	load_plugin; sleep 0.5; load_plugin; sleep 0.5
+	eq 0 "$(tm display-message -p -t 0: '#{pane_in_mode}')" "something covers the pane"
+}
+
+test_tmux_can_start_again_at_once() {
+	conf "set -g @continuum-save-interval 15"
+	start_server; sleep 0.5
+	tm kill-server; sleep 0.3
+	eq "" "$(tm new-session -d 2>&1)" "message of tmux"
 }

@@ -15,36 +15,38 @@ load_restore_list() {
 	set +f
 }
 
-# The program's name, without the directory it is in: "vim" for "/usr/bin/vim -p".
-_command_name() {
-	local name="${1%% *}"
-	printf '%s' "${name##*/}"
+# An entry is compared with the command line as it was saved, and as `ps` shows it,
+# without quotes. Both also without the directory of the program, for nix and homebrew.
+# Sets TEXTS.
+_set_texts() { # COMMAND
+	local text program
+	TEXTS=()
+	for text in "$1" "$(without_quotes "$1")"; do
+		program="${text%% *}"
+		TEXTS+=("$text" "${program##*/}${text#"$program"}")
+	done
 }
 
-# matches COMMAND ENTRY: an entry is a regular expression for the start of the
-# command, or for any part of it when it begins with "~".
-_matches() {
-	local pattern="${2%%"$inline_strategy_token"*}" regex name
-	if [[ "$pattern" == "~"* ]]; then
-		regex="${pattern#\~}"
-		[[ "$1" =~ $regex ]]
-	else
-		# also when it was started with its full path, as with nix or homebrew
-		regex="^($pattern)( |\$)"
-		name="$(_command_name "$1")${1#"${1%% *}"}"
-		[[ "$1" =~ $regex ]] || [[ "$name" =~ $regex ]]
-	fi
+# An entry is a regular expression for the start of the command, or for any part of it
+# when it begins with "~". Sets TEXT to the one of TEXTS that matches.
+_matches() { # ENTRY
+	local pattern="${1%%"$inline_strategy_token"*}" regex="^(${1%%"$inline_strategy_token"*})( |\$)"
+	[[ "$pattern" == "~"* ]] && regex="${pattern#\~}"
+	for TEXT in "${TEXTS[@]}"; do
+		[[ "$TEXT" =~ $regex ]] && return 0
+	done
+	return 1
 }
 
 # Looks for an entry with "->" that matches. When there are several, the one that
 # matches most of the command counts: "~yarn test-it" before "~yarn test".
 # Sets INLINE_STRATEGY to the text after "->", with "*" replaced by the arguments
 # of the command, and INLINE_ARGUMENTS to these.
-_find_inline_strategy() { # COMMAND
-	local entry best="" longest=0 regex
+_find_inline_strategy() {
+	local entry best="" text="" longest=0 regex
 	for entry in "${RESTORE_LIST[@]}"; do
-		if [[ "$entry" == *"$inline_strategy_token"* ]] && _matches "$1" "$entry" && [ "${#BASH_REMATCH[0]}" -gt "$longest" ]; then
-			best="$entry" longest="${#BASH_REMATCH[0]}"
+		if [[ "$entry" == *"$inline_strategy_token"* ]] && _matches "$entry" && [ "${#BASH_REMATCH[0]}" -gt "$longest" ]; then
+			best="$entry" text="$TEXT" longest="${#BASH_REMATCH[0]}"
 		fi
 	done
 	[ -n "$best" ] || return 1
@@ -52,43 +54,67 @@ _find_inline_strategy() { # COMMAND
 	INLINE_STRATEGY="${best#*"$inline_strategy_token"}"
 	if [[ "$INLINE_STRATEGY" == *" $inline_strategy_arguments_token"* ]]; then
 		regex="${best%%"$inline_strategy_token"*}"
-		regex="${regex#\~}[^[:space:]]*[[:space:]]*"
-		[[ "$1" =~ $regex ]] && INLINE_ARGUMENTS="${1#*"${BASH_REMATCH[0]}"}"
+		# also the rest of the argument in which the entry ends
+		regex="${regex#\~}"'(\\.|[^[:space:]\])*[[:space:]]*'
+		[[ "$text" =~ $regex ]] && INLINE_ARGUMENTS="${text#*"${BASH_REMATCH[0]}"}"
 		INLINE_STRATEGY="${INLINE_STRATEGY%%"$inline_strategy_arguments_token"*}$INLINE_ARGUMENTS${INLINE_STRATEGY#*"$inline_strategy_arguments_token"}"
 	fi
 }
 
 # The script that the option @resurrect-strategy-PROGRAM selects.
 _strategy_file() { # COMMAND
-	local name strategy file
-	name="$(_command_name "$1")"
+	local name="${1%% *}" strategy file
+	name="${name##*/}"
 	strategy="$(get_tmux_option "$restore_process_strategy_option$name" "")"
 	file="$CURRENT_DIR/../strategies/${name}_$strategy.sh"
 	[ -n "$strategy" ] && [ -e "$file" ] && printf '%s' "$file"
 }
 
-should_be_restored() { # COMMAND
+should_be_restored() {
 	local entry
-	[ -n "$1" ] || return 1
 	[ "$RESTORE_PROCESSES" = ":all:" ] && return 0
 	for entry in "${RESTORE_LIST[@]}"; do
-		_matches "$1" "$entry" && return 0
+		_matches "$entry" && return 0
 	done
 	return 1
 }
 
-# Starts COMMAND again in the pane. A command line that was not certain when it
-# was saved is only typed: the user decides whether to run it.
+# Do the new panes run a shell in which "\;" is a ";"? The last word of a
+# default-command tells: "reattach-to-user-namespace -l zsh".
+shell_knows_backslash() {
+	local shell regex="^($SHELLS_WITH_BACKSLASH)\$"
+	shell="$(get_tmux_option "default-command" "")"
+	case "$shell" in "" | *'$SHELL' | *'${SHELL}') shell="$(get_tmux_option "default-shell" "/bin/sh")" ;; esac
+	shell="${shell##* }"
+	[[ "${shell##*/}" =~ $regex ]]
+}
+
+# Starts COMMAND again in the pane. A command line that is not certain is only typed:
+# the user decides whether to run it.
 restore_pane_process() { # PANE ID, COMMAND, DIRECTORY, 1 IF THE COMMAND IS NOT CERTAIN
-	local command="$2" from_save="$2" file
-	should_be_restored "$command" || return 0
-	if _find_inline_strategy "$command"; then
-		command="$INLINE_STRATEGY" from_save="$INLINE_ARGUMENTS"
+	local command="$2" from_save="$2" uncertain="$4" file
+	[ -n "$command" ] || return 0
+	_set_texts "$command"
+	should_be_restored || return 0
+	if _find_inline_strategy; then
+		# The user wrote this one, except for the arguments.
+		command="$INLINE_STRATEGY" from_save="$INLINE_ARGUMENTS" uncertain=""
+		is_exact "$INLINE_ARGUMENTS" || uncertain=1
 	fi
 	if file="$(_strategy_file "$command")"; then
 		command="$("$file" "$command" "$3")"
+		# Ours take the command line apart.
+		case "${file##*/}" in
+			irb_default_* | mosh-client_default_* | vim_session.sh | nvim_session.sh)
+				from_save="$command" uncertain=""
+				is_exact "$command" || uncertain=1
+				;;
+		esac
 	fi
-	if [ -n "$4" ] && [[ "$command" == *"$from_save"* ]] && ! is_exact "$from_save"; then
+	[[ "$from_save" == *\\* ]] && ! shell_knows_backslash && uncertain=1
+	# A control character would press a key.
+	[[ "$command" == *[[:cntrl:]]* ]] && return 0
+	if [ -n "$uncertain" ]; then
 		tmux send-keys -t "$1" -l -- "$(argument "$command")"
 	else
 		tmux send-keys -t "$1" -l -- "$(argument "$command")" \; send-keys -t "$1" C-m

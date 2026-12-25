@@ -121,3 +121,55 @@ test_session_menu() {
 	contains "$(sessions)" "it's"
 	eq "" "$(find "$T" -name pwned)"
 }
+
+test_nothing_of_ours_in_the_environment_of_tmux() {
+	start_server -s work; save; stop_server
+	tm -L one new-session -d -s work; "$PLUGIN_DIR/bin/tmux-resurrect" -L one save >/dev/null || fail "save failed"; tm -L one kill-server; sleep 0.3
+	"$PLUGIN_DIR/bin/tmux-resurrect" -L one restore >/dev/null || fail "restore failed"
+	local environment; environment="$(tm -L one show-environment -g)"
+	tm -L one kill-server
+	lacks "$environment" RESURRECT
+}
+
+test_restore_of_a_file_is_not_mixed_with_the_automatic_one() {
+	start_server -s old; save
+	local old; old="$SAVE_DIR/$(readlink "$(last_save)")"
+	tm new-session -d -s newer; tm kill-session -t old; save; stop_server
+	conf "set -g @continuum-restore on" "run-shell \"'$PLUGIN_DIR/resurrect.tmux'\""
+	cp "$CONF" "$HOME/.tmux.conf"
+	"$PLUGIN_DIR/bin/tmux-resurrect" restore --file "$old" >/dev/null || fail "restore failed"
+	sleep 1
+	eq old "$(sessions)"
+}
+
+test_restore_from_the_first_pane() {
+	start_server -s work; save; reboot
+	tm set -g @resurrect-hook-post-restore-all "touch '$T/hook'"
+	run_in 0: "'$PLUGIN_DIR/bin/tmux-resurrect' restore"
+	wait_for '[ "$(sessions)" = work ]' || fail "sessions: $(sessions)"
+	wait_for '[ -e "$T/hook" ]' || fail "the last hook did not run"
+}
+
+test_hooks_talk_to_the_other_server() {
+	tm -L other new-session -d -s there
+	tm -L other set -g @resurrect-hook-post-save-all "sh -c 'tmux list-sessions -F \"#{session_name}\"' > '$T/hook'"
+	"$PLUGIN_DIR/bin/tmux-resurrect" -L other save >/dev/null
+	tm -L other kill-server
+	eq there "$(cat "$T/hook")"
+}
+
+test_list_without_a_save() {
+	local out; out="$("$PLUGIN_DIR/bin/tmux-resurrect" list 2>&1)" && fail "no error"
+	contains "$out" "no save in $SAVE_DIR"
+	contains "$out" "start tmux first"
+}
+
+test_menu_fits_the_terminal() {
+	command -v python3 >/dev/null && "$TMUX_BIN" -V | grep -qE ' 3\.[2-9]' || skip "needs tmux 3.2"
+	start_server -s main
+	local i; for i in $(seq 60); do tm new-session -d -s "p$i"; done
+	save; for i in $(seq 60); do tm kill-session -t "=p$i"; done
+	attach; tm run-shell -b "'$PLUGIN_DIR/scripts/session_menu.sh' 2> '$T/errors'"
+	sleep 1
+	eq "" "$(cat "$T/errors")"
+}

@@ -21,5 +21,5 @@ about: Something was not saved or restored as expected
 **Save and logs**
 
 <!-- If a restore was wrong: the file that `last` points to in the directory of the
-saves (~/.local/share/tmux/resurrect or ~/.tmux/resurrect), and restore.log. Please
+saves (~/.local/share/tmux/resurrect or ~/.tmux/resurrect), and tmux_resurrect_restore.log. Please
 check that they contain nothing private. -->

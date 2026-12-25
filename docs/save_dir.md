@@ -14,7 +14,8 @@ another directory:
 | `last` | A link to the last save |
 | `previous` | A link to the last save of the tmux server that ran before. Exists with periodic saves |
 | `pane_contents.tar.gz` | What the panes showed, for the last save |
-| `save.log`, `restore.log` | Error messages of the last save and restore |
+| `tmux_resurrect_save.log`, `tmux_resurrect_restore.log` | Error messages of the last save and restore |
+| `.server` | The tmux server that saves periodically |
 
 Only you can read new files, because the contents of a pane or the arguments of a
 program can be secret.

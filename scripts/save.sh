@@ -16,16 +16,18 @@ source "$CURRENT_DIR/spinner_helpers.sh"
 OUTPUT="$1"
 
 # Everything there is to know about the panes, in one call, so that all lines of
-# a save belong together. The title comes last because a program can put anything
-# into it.
+# a save belong together. The fields that anything can get into come last. A
+# directory can have a line break in its name: what is behind that is left out.
 list_panes() {
-	local field format=""
-	for field in session_id session_name session_group session_path \
+	local field format="pane.$$.$RANDOM"
+	for field in session_id session_name session_group \
 		window_id window_index window_name window_active window_flags window_layout automatic-rename \
-		pane_index pane_active pane_pid pane_id history_size cursor_y pane_height pane_current_command pane_current_path pane_title; do
-		format="$format${format:+$d}#{$field}"
+		pane_index pane_active pane_pid pane_id history_size cursor_y pane_height pane_current_command \
+		pane_current_path session_path pane_title; do
+		format="$format$d#{$field}"
 	done
-	query list-panes -a -F "$format"
+	query list-panes -a -F "$format" |
+		awk -v start="${format%%"$d"*}$u" 'index($0, start) == 1 { print substr($0, length(start) + 1) }'
 }
 
 # Turns the output of list_panes into the lines of a save file. The format is the
@@ -49,14 +51,14 @@ write_layout() {
 			line[++lines] = $0
 			id = substr($1, 2) + 0
 			if (!(id in name)) {
-				name[id] = $2; group[id] = $3; path[id] = $4
+				name[id] = $2; group[id] = $3; path[id] = $20
 				# sessions in the order they were created, which tmux shows them in
 				for (i = sessions++; i > 0 && order[i] > id; i--) order[i + 1] = order[i]
 				order[i + 1] = id
 				if ($3 != "" && (!($3 in original) || id < original[$3])) original[$3] = id
 			}
-			if ($9 ~ /\*/) active_window[id] = $6
-			if ($9 ~ /-/) alternate_window[id] = $6
+			if ($8 ~ /\*/) active_window[id] = $5
+			if ($8 ~ /-/) alternate_window[id] = $5
 		}
 		function escaped(text,   out, i) {
 			while ((i = index(text, "\\")) > 0) { out = out substr(text, 1, i) "\\"; text = substr(text, i + 1) }
@@ -82,12 +84,12 @@ write_layout() {
 					for (j = 22; j <= n; j++) title = title " " f[j]
 					# the original loses its place in the line when a field is empty
 					if (title == "") title = " "
-					if (f[14] in inexact) windows = windows "inexact" d f[2] d f[6] d f[12] d ":" inexact[f[14]] "\n"
-					print "pane" d f[2] d f[6] d f[8] d ":" f[9] d f[12] d title d ":" escaped(f[20]) d f[13] d f[19] d ":" command[f[14]]
-					if (f[5] != last_window) {
-						last_window = f[5]
-						rename = (f[11] == global_rename) ? ":" : (f[11] == "1" || f[11] == "on") ? "on" : "off"
-						windows = windows "window" d f[2] d f[6] d ":" f[7] d f[8] d ":" f[9] d f[10] d rename "\n"
+					if (f[13] in inexact) windows = windows "inexact" d f[2] d f[5] d f[11] d ":" inexact[f[13]] "\n"
+					print "pane" d f[2] d f[5] d f[7] d ":" f[8] d f[11] d title d ":" escaped(f[19]) d f[12] d f[18] d ":" command[f[13]]
+					if (f[4] != last_window) {
+						last_window = f[4]
+						rename = (f[10] == global_rename) ? ":" : (f[10] == "1" || f[10] == "on") ? "on" : "off"
+						windows = windows "window" d f[2] d f[5] d ":" f[6] d f[7] d ":" f[8] d f[9] d rename "\n"
 					}
 				}
 			}
@@ -161,9 +163,12 @@ save_pane_contents() {
 			prompt=1
 		fi
 		capture_pane "$pane_id" "$start" "$prompt" > "$dir/pane_contents/$(pane_contents_name "$session" "$window_index" "$pane_index")"
-	done < <(printf '%s\n' "$PANES" | awk -v u="$u" 'BEGIN { FS = OFS = u } { print $2, $6, $12, $14, $15, $16, $17, $18 }')
+	done < <(printf '%s\n' "$PANES" | awk -v u="$u" 'BEGIN { FS = OFS = u } { print $2, $5, $11, $13, $14, $15, $16, $17 }')
 	archive="$(pane_contents_archive_file)"
-	tar cf - -C "$dir" ./pane_contents/ | gzip > "$archive.new" && mv -f "$archive.new" "$archive"
+	# If the server has gone away meanwhile, there is nothing in these files.
+	if [ "$(tmux show-option -gqv "$lock_option" 2>/dev/null)" = "$$" ]; then
+		tar cf - -C "$dir" ./pane_contents/ | gzip > "$archive.new" && mv -f "$archive.new" "$archive"
+	fi
 	rm -rf "$dir/pane_contents"
 	rmdir "$dir" 2>/dev/null
 }
@@ -187,7 +192,7 @@ save_all() {
 	execute_hook "pre-save-all"
 	PANES="$(list_panes)"
 	[ -n "$PANES" ] || { say "Nothing saved: tmux did not answer."; return 1; }
-	COMMANDS="$(printf '%s\n' "$PANES" | awk -F "$u" '{ print $14 }' | pane_commands)"
+	COMMANDS="$(printf '%s\n' "$PANES" | awk -F "$u" '{ print $13 }' | pane_commands)"
 	file="$(new_resurrect_file)"
 	if ! { write_layout "$(global_automatic_rename)" && write_state; } > "$file" || ! has_panes "$file"; then
 		# The disk is full, for example. The last save stays as it is.
@@ -219,7 +224,7 @@ main() {
 		say "Not saved: cannot write to $RESURRECT_DIR."
 		return 1
 	fi
-	keep_errors_in "save.log"
+	keep_errors_in "save"
 	if ! lock 10; then
 		say "Not saved: another save or restore is still running."
 		return 1

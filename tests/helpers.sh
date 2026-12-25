@@ -106,6 +106,13 @@ pane_runs() { [ "$(tm display-message -p -t "$1" '#{pane_current_command}' 2>/de
 expect_command() { wait_for "pane_runs '$1' '$2'" || fail "pane $1 runs '$(tm display-message -p -t "$1" '#{pane_current_command}' 2>&1)', expected '$2'"; }
 screen() { tm capture-pane -p -t "$1"; }
 
+# A program with this name that only waits, whatever its arguments are
+fake_program() { # NAME
+	command -v cc >/dev/null || skip "needs a C compiler"
+	echo 'int sleep(int); int main(void) { return sleep(60); }' > "$T/program.c"
+	cc -w -o "$T/bin/$1" "$T/program.c" || skip "cannot compile"
+}
+
 # --- state -----------------------------------------------------------------
 
 sessions() { tm list-sessions -F '#{session_name}' | sort; }

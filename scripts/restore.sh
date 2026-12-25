@@ -52,7 +52,7 @@ read_save() {
 	WINDOW_SESSION=() WINDOW_INDEX=() WINDOW_NAME=() WINDOW_FLAGS=() WINDOW_LAYOUT=() WINDOW_RENAME=() WINDOW_ID=()
 	PATH_SESSION=() PATH_DIR=() INEXACT="$NL"
 	COPY_NAME=() COPY_OF=() COPY_LAST=() COPY_ACTIVE=()
-	STATE_SESSION="" STATE_LAST_SESSION=""
+	STATE_SESSION="" STATE_LAST_SESSION="" IS_OURS=""
 	# shellcheck disable=SC2034 # f9 is the name of the program, f10 its command line
 	while IFS="$u" read -r type f1 f2 f3 f4 f5 f6 f7 f8 f9 f10; do
 		case "$type" in
@@ -72,6 +72,7 @@ read_save() {
 				WINDOW_LAYOUT+=("$f6") WINDOW_RENAME+=("${f7:-:}") WINDOW_ID+=("")
 				;;
 			session)
+				IS_OURS=1
 				PATH_SESSION+=("$f1") PATH_DIR+=("$(unescape "${f2#:}")")
 				;;
 			inexact)
@@ -115,20 +116,30 @@ is_new_session() { [[ "$NEW_SESSIONS" == *"$NL$1$NL"* ]]; }
 # A server that was just started has a single pane with nothing but a shell in
 # it. Its session makes room for the saved ones.
 find_bootstrap_session() {
-	local count pane pid
-	BOOTSTRAP_ID="" BOOTSTRAP_NAME=""
-	[ -z "$(get_tmux_option "$overwrite_option" "")" ] || return
-	[ -z "$ONLY" ] || return
-	count="$(tmux list-panes -a | wc -l)"
-	[ "$count" -eq 1 ] || return
-	IFS="$u" read -r BOOTSTRAP_ID BOOTSTRAP_NAME pane pid < <(
-		query list-panes -a -F "#{session_id}$d#{session_name}$d#{pane_id}$d#{pane_pid}")
-	# Is something running in it? This script may be, when it was started there.
-	if [ "$TMUX_PANE" = "$pane" ] && { [ -t 0 ] || [ -t 1 ]; }; then
-		return
-	elif ! is_idle "$pid"; then
-		BOOTSTRAP_ID="" BOOTSTRAP_NAME=""
+	local history started age patience=0
+	BOOTSTRAP_ID="" BOOTSTRAP_NAME="" BOOTSTRAP_PANE="" BOOTSTRAP_IS_RENAMED=""
+	[ -z "$(get_tmux_option "$overwrite_option" "")" ] && [ -z "$ONLY" ] || return
+	[ "$(tmux list-panes -a | wc -l)" -eq 1 ] || return
+	IFS="$u" read -r BOOTSTRAP_ID BOOTSTRAP_NAME BOOTSTRAP_PANE history started < <(
+		query list-panes -a -F "#{session_id}$d#{session_name}$d#{pane_id}$d#{history_size}$d#{start_time}")
+	age=$(($(date +%s) - ${started:-0}))
+	[ "$age" -le 10 ] && patience=5
+	# It is not that session if it came from a save, or holds output that would be missed.
+	if [ -n "$(tmux show-option -qv -t "$BOOTSTRAP_ID" "$restored_option")" ] ||
+		{ [ "$history" -gt 0 ] && [ "$age" -gt 60 ]; } ||
+		! bootstrap_is_unused "$patience"; then
+		BOOTSTRAP_ID=""
 	fi
+}
+
+# Is there nothing but an idle shell in it?
+bootstrap_is_unused() { # SECONDS TO WAIT FOR A SHELL THAT IS JUST STARTING
+	local pane pid more
+	{ IFS="$u" read -r pane pid; read -r more; } < <(query list-panes -s -t "$BOOTSTRAP_ID" -F "#{pane_id}$d#{pane_pid}")
+	[ "$pane" = "$BOOTSTRAP_PANE" ] && [ -z "$more" ] || return 1
+	# This script may be what runs there.
+	[ "$TMUX_PANE" = "$pane" ] && { [ -t 0 ] || [ -t 1 ]; } && return 0
+	becomes_idle "$pid" "$1"
 }
 
 is_saved_session() {
@@ -157,11 +168,9 @@ find_pane_start() { # SESSION, WINDOW INDEX, PANE INDEX
 	[ -n "$CONTENTS_DIR" ] || return
 	file="$CONTENTS_DIR/$(pane_contents_name "$1" "$2" "$3")"
 	[ -f "$file" ] || return
-	file="$(in_quotes "$file")"
-	PANE_START="cat $file; rm -f $file; exec $SHELL_COMMAND"
+	quote_argument "$file"
+	PANE_START="cat $QUOTED; rm -f $QUOTED; exec $SHELL_COMMAND"
 }
-
-in_quotes() { printf '%s' "'$(replace_all "$1" "'" "'\\''")'"; }
 
 # What tmux starts in a new pane: default-command, or a login shell.
 find_shell_command() {
@@ -169,7 +178,8 @@ find_shell_command() {
 	shell="$(get_tmux_option "default-shell" "/bin/sh")"
 	command="$(get_tmux_option "default-command" "")"
 	if [ -n "$command" ]; then
-		SHELL_COMMAND="$shell -c $(in_quotes "$command")"
+		quote_argument "$command"
+		SHELL_COMMAND="$shell -c $QUOTED"
 	else
 		case "${shell##*/}" in
 			bash | zsh) SHELL_COMMAND="-l $shell" ;; # "exec -l" of these two shells
@@ -190,16 +200,18 @@ new_session() { # NAME, DIRECTORY, SIZE
 		-c "$(literal "$2")" -x "${3%x*}" -y "${3#*x}" cat
 }
 
-create_session() { # NAME, LAYOUT OF ITS FIRST WINDOW
+create_session() { # NAME, LAYOUT OF ITS FIRST WINDOW, DIRECTORY OF ITS FIRST PANE
 	local path size ids regex='^[0-9]+x[0-9]+$'
 	path="$(saved_path_of "$1")"
+	path="${path:-$3}"
 	size="${2#*,}" size="${size%%,*}" # "b25d,200x50,0,0..." -> "200x50"
 	[[ "$size" =~ $regex ]] || size="80x24"
 	# Before tmux 3.7 a session name could not contain "." or ":".
 	ids="$(new_session "$1" "${path:-$HOME}" "$size" || new_session "${1//[.:]/_}" "${path:-$HOME}" "$size")"
 	[ -n "$ids" ] || return
 	fix_name session "${ids%% *}" "$1"
-	tmux move-window -s "${ids#* }" -t "${ids%% *}:$PLACEHOLDER_INDEX"
+	tmux set-option -t "${ids%% *}" "$restored_option" 1 \; \
+		move-window -s "${ids#* }" -t "${ids%% *}:$PLACEHOLDER_INDEX"
 	SESSIONS="$SESSIONS$1$u${ids%% *}$NL"
 	NEW_SESSIONS="$NEW_SESSIONS$1$NL"
 	PLACEHOLDERS="$PLACEHOLDERS $ids"
@@ -248,7 +260,7 @@ restore_panes() {
 			create_pane "$pane_id" "$dir" "$command" || continue
 			[ -n "$window_id" ] && extend_window "$window_id" "$(layout_of "$session" "$window")"
 		else
-			[ -n "$(session_id "$session")" ] || create_session "$session" "$(layout_of "$session" "$window")" || continue
+			[ -n "$(session_id "$session")" ] || create_session "$session" "$(layout_of "$session" "$window")" "$dir" || continue
 			create_window "$(session_id "$session")" "$window" "$dir" "$command" || continue
 			remember_new_window "$session" "$window" "${NEW_IDS#* }"
 		fi
@@ -331,7 +343,11 @@ restore_processes() {
 	load_restore_list || return
 	for ((i = 0; i < ${#PANE_ID[@]}; i++)); do
 		[ -n "${PANE_ID[$i]}" ] || continue
-		is_marked_inexact "$i" && inexact=1 || inexact=""
+		inexact=""
+		# The original saves without quotes and without a mark.
+		if is_marked_inexact "$i" || { [ -z "$IS_OURS" ] && ! is_exact "${PANE_COMMAND[$i]}"; }; then
+			inexact=1
+		fi
 		restore_pane_process "${PANE_ID[$i]}" "${PANE_COMMAND[$i]}" "${PANE_DIR[$i]}" "$inexact"
 	done
 }
@@ -383,7 +399,7 @@ show_session() { # CLIENT, SESSION NAME
 # Moves the clients of a new server to the restored sessions, and removes the
 # session they were in unless the user gave it a name.
 replace_bootstrap_session() {
-	local client target="$BOOTSTRAP_NAME" last=""
+	local client target="$BOOTSTRAP_NAME" last="" name="$BOOTSTRAP_NAME" n=1
 	[ -n "$BOOTSTRAP_ID" ] || return
 	if [[ "$BOOTSTRAP_NAME" != *[!0-9]* ]]; then
 		target="$STATE_SESSION" last="$STATE_LAST_SESSION"
@@ -391,22 +407,29 @@ replace_bootstrap_session() {
 	elif ! is_saved_session "$BOOTSTRAP_NAME"; then
 		return
 	fi
-	if [ -z "$(session_id "$target")" ]; then
-		# nothing was restored that could replace it
-		tmux rename-session -t "$BOOTSTRAP_ID" "$(literal "$BOOTSTRAP_NAME")"
+	if [ -z "$(session_id "$target")" ] || ! bootstrap_is_unused 1; then
+		# Nothing was restored that could replace it, or somebody works in it by now.
+		[ -n "$BOOTSTRAP_IS_RENAMED" ] || return
+		while [ -n "$(session_id "$name")" ]; do n=$((n + 1)) name="$BOOTSTRAP_NAME-$n"; done
+		tmux rename-session -t "$BOOTSTRAP_ID" "$(literal "$name")"
 		return
 	fi
 	while IFS= read -r client; do
 		[ -n "$last" ] && show_session "$client" "$last"
 		show_session "$client" "$target"
 	done < <(tmux list-clients -t "$BOOTSTRAP_ID" -F "#{client_name}")
+	if [ "$TMUX_PANE" = "$BOOTSTRAP_PANE" ]; then
+		# This script runs there. It loses its terminal, but it is not done yet.
+		trap '' HUP
+		exec >/dev/null
+	fi
 	tmux kill-session -t "$BOOTSTRAP_ID"
 }
 
 # A single session is restored because somebody wants to work in it.
 show_requested_session() {
 	local client
-	[ -n "$ONLY" ] && [ -n "$TMUX" ] || return
+	[ -n "$ONLY" ] && [ -n "$TMUX" ] && [ -z "$OTHER_SERVER" ] || return
 	client="$(tmux display-message -p "#{client_name}")"
 	[ -n "$client" ] && show_session "$client" "$ONLY"
 }
@@ -416,7 +439,7 @@ show_requested_session() {
 restore_all() {
 	find_bootstrap_session
 	if [ -n "$BOOTSTRAP_ID" ] && is_saved_session "$BOOTSTRAP_NAME"; then
-		tmux rename-session -t "$BOOTSTRAP_ID" "__resurrect_$$"
+		tmux rename-session -t "$BOOTSTRAP_ID" "__resurrect_$$" && BOOTSTRAP_IS_RENAMED=1
 	fi
 	take_inventory
 	PLACEHOLDERS="" ACTIVE_BEFORE="" CONTENTS_DIR=""
@@ -445,7 +468,7 @@ restore_all() {
 main() {
 	supported_tmux_version_ok || return 1
 	find_resurrect_dir
-	keep_errors_in "restore.log"
+	keep_errors_in "restore"
 	if [ -z "$SAVE_FILE" ] && [ -n "$ONLY" ]; then
 		SAVE_FILE="$(saved_sessions | NAME="$ONLY" awk -v u="$u" 'BEGIN { FS = u } $1 "" == ENVIRON["NAME"] "" { print $2; exit }')"
 		if [ -z "$SAVE_FILE" ]; then
