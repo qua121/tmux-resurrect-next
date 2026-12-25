@@ -157,10 +157,11 @@ you can read.
 If the original comes back to life, this project will offer it everything that is
 here.
 
-Also in this series: [cmatrix-next](https://github.com/@OWNER@/cmatrix-next), the falling
-characters of "The Matrix" for your terminal, and
-[stl-thumb-next](https://github.com/@OWNER@/stl-thumb-next), pictures of 3D models for
-file managers.
+Also in this series:
+
+- [cmatrix-next](https://github.com/@OWNER@/cmatrix-next): the falling characters of "The Matrix" for your terminal
+- [stl-thumb-next](https://github.com/@OWNER@/stl-thumb-next): pictures of 3D models in the file manager
+- [aichat-next](https://github.com/@OWNER@/aichat-next): language models in your terminal, with MCP tools
 
 ## Credits
 
