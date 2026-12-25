@@ -458,7 +458,9 @@ show_requested_session() {
 restore_all() {
 	find_bootstrap_session
 	if [ -n "$BOOTSTRAP_ID" ] && is_saved_session "$BOOTSTRAP_NAME"; then
-		tmux rename-session -t "$BOOTSTRAP_ID" "__resurrect_$$" && BOOTSTRAP_IS_RENAMED=1
+		# tmux 2.7 does this, but reports an error.
+		tmux rename-session -t "$BOOTSTRAP_ID" "__resurrect_$$"
+		BOOTSTRAP_IS_RENAMED=1
 	fi
 	take_inventory
 	PLACEHOLDERS="" ACTIVE_BEFORE="" CONTENTS_DIR=""
