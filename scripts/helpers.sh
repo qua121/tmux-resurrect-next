@@ -38,7 +38,15 @@ run_script() { # NAME, ARGUMENTS
 
 # Always talk UTF-8 to tmux. A server that was started without a locale (systemd,
 # launchd, cron) otherwise turns tabs and all non-ASCII characters into "_".
-tmux() { command tmux -u ${RESURRECT_SOCKET:+-S "$RESURRECT_SOCKET"} "$@"; }
+tmux() {
+	# not with ${RESURRECT_SOCKET:+-S "$RESURRECT_SOCKET"}: with another IFS, which bash
+	# 3.2 also uses in `IFS=x read ... < <(tmux ...)`, that is a single word
+	if [ -n "$RESURRECT_SOCKET" ]; then
+		command tmux -u -S "$RESURRECT_SOCKET" "$@"
+	else
+		command tmux -u "$@"
+	fi
+}
 
 # Runs a tmux command that prints fields with a tab between them, the only control
 # character that tmux prints as it is, and puts <u> between them instead.
