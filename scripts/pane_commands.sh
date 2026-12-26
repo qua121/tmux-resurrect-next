@@ -28,7 +28,10 @@ PROCESSES='
 		return command " "
 	}
 	# A new pane is a copy of the tmux server for a moment, until its program starts.
-	function is_starting(pid) { return !(pid in args) || args[pid] == args[parent[pid]] }
+	# macOS shows it as "(tmux)" then.
+	function is_starting(pid) {
+		return !(pid in args) || args[pid] == args[parent[pid]] || args[pid] ~ /^\(.*\)$/
+	}
 	# Is the process, or something it started, in the foreground group of the pane?
 	function in_foreground(pid, group, depth,   list, n, i) {
 		if (pgid[pid] == group) return 1
@@ -94,9 +97,14 @@ is_idle() { # PANE PID
 
 # A shell that was just started is busy with its own files for a moment.
 becomes_idle() { # PANE PID, SECONDS
-	local end=$((SECONDS + $2))
-	until is_idle "$1"; do
-		[ "$?" -eq 1 ] && [ "$SECONDS" -lt "$end" ] || return 1
+	local end=$((SECONDS + $2)) status others=0
+	while :; do
+		is_idle "$1"
+		status=$?
+		[ "$status" -eq 0 ] && return 0
+		# Another program than a shell stays one, but look twice.
+		[ "$status" -eq 2 ] && others=$((others + 1))
+		[ "$SECONDS" -lt "$end" ] && [ "$others" -lt 5 ] || return 1
 		sleep 0.2
 	done
 }

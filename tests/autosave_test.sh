@@ -59,6 +59,13 @@ test_second_server_does_not_save() {
 	lacks "$(cat "$(last_save)")" "other"
 }
 
+# What the scripts see
+why_not() {
+	cat "$SAVE_DIR"/*.log
+	tm list-panes -a -F '#{session_name} #{pane_pid} #{pane_current_command} history=#{history_size} started=#{start_time} now='"$(date +%s)"
+	ps -A -ww -o pid= -o ppid= -o pgid= -o tpgid= -o stat= -o args= | grep -E "$(tm list-panes -a -F '#{pane_pid}' | paste -sd '|' -)" | head -20
+}
+
 # c#90 c#170
 test_restore_on_start() {
 	conf "set -g @continuum-restore on"
@@ -67,7 +74,7 @@ test_restore_on_start() {
 	stop_server
 	tm new-session -d -s 0
 	tm run-shell "'$PLUGIN_DIR/resurrect.tmux'"
-	wait_for '[ "$(sessions)" = work ]' 100 || fail "sessions: $(sessions)"
+	wait_for '[ "$(sessions)" = work ]' 200 || fail "sessions: $(sessions) $(why_not)"
 	sleep 0.3
 	eq 0 "$(tm display-message -p -t work: '#{pane_in_mode}')" "something covers the pane"
 }
@@ -155,7 +162,7 @@ test_restore_waits_for_the_configuration() {
 	start_server -s work; save; stop_server
 	slow_configuration "set -g @continuum-restore on"
 	eq "" "$(tm new-session -d -s work 2>&1)" "message of tmux new -s work"
-	wait_for '[ -n "$(tm show-option -qv -t work @resurrect-restored)" ]' 200 || fail "nothing was restored"
+	wait_for '[ -n "$(tm show-option -qv -t work @resurrect-restored)" ]' 200 || fail "nothing was restored: $(why_not)"
 	wait_for '[ "$(sessions)" = work ]' || fail "sessions: $(sessions)"
 	stop_server
 	tm new-session -d

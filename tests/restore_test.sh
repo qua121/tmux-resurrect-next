@@ -212,6 +212,7 @@ test_many_panes_in_a_window() {
 	local i
 	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do tm split-window -d -t big:0 -c "$T" && tm select-layout -t big:0 tiled >/dev/null; done
 	tm select-layout -t big:0 even-vertical >/dev/null
+	wait_for_names
 	local before; before="$(state)"
 	save; reboot; restore
 	eq "$before" "$(state)"
