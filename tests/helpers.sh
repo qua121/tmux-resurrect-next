@@ -12,7 +12,7 @@ setup() {
 	export HOME="$T/home" TMUX_TMPDIR="$T/sock" PATH="$T/bin:$PATH"
 	export LC_ALL="${TEST_LOCALE:-C.UTF-8}" SHELL=/bin/bash
 	export BASH_SILENCE_DEPRECATION_WARNING=1 # macOS
-	unset TMUX TMUX_PANE XDG_DATA_HOME HISTFILE
+	unset TMUX TMUX_PANE XDG_CONFIG_HOME XDG_DATA_HOME HISTFILE
 	SAVE_DIR="$HOME/.local/share/tmux/resurrect"
 	CONF="$T/tmux.conf"
 	# Panes run a bare bash: fast, and with a prompt we know.
