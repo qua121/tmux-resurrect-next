@@ -5,7 +5,7 @@ Numbers with a `#` are issues and pull requests of
 with `c#` of
 [tmux-plugins/tmux-continuum](https://github.com/tmux-plugins/tmux-continuum/issues).
 
-### v5.0.0, unreleased
+### v5.0.0, 2026-12-26
 
 The first release as tmux-resurrect-next. Options, keys, hooks and the format of the
 saves are those of v4.0.0.
