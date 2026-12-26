@@ -9,12 +9,12 @@ test_save_of_the_original() {
 	restore
 	eq "" "$RESTORE_OUT" "output"
 	sleep 0.3
-	eq "$(sed "s|@WORK@|$T/work|g" "$HERE/fixtures/state_of_the_original.txt")" "$(state | comparable)"
+	eq "$(sed "s|@WORK@|$T/work|g" "$HERE/fixtures/state_of_the_original.txt" | comparable)" "$(state | comparable)"
 	expect_command alpha:0.1 less
 }
 
 # The size of the windows depends on the client, and the title on the host.
-comparable() { sed 's/ last=. / /; s/ title=.*//'; }
+comparable() { sed 's/ last=. / /; s/ title=.*//; s#dir=/private/#dir=/#'; } # /etc is a link on macOS
 
 # A save without what differs: the layout depends on the client, the original also
 # selects a "last" window where there was none, and escapes the first space.

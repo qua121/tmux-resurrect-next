@@ -11,6 +11,7 @@ setup() {
 	cd "$T/work" || exit
 	export HOME="$T/home" TMUX_TMPDIR="$T/sock" PATH="$T/bin:$PATH"
 	export LC_ALL="${TEST_LOCALE:-C.UTF-8}" SHELL=/bin/bash
+	export BASH_SILENCE_DEPRECATION_WARNING=1 # macOS
 	unset TMUX TMUX_PANE XDG_DATA_HOME HISTFILE
 	SAVE_DIR="$HOME/.local/share/tmux/resurrect"
 	CONF="$T/tmux.conf"
@@ -128,8 +129,8 @@ backups() { ls "$SAVE_DIR" 2>/dev/null | grep -c '^tmux_resurrect_.*\.txt$'; }
 # saved_command PANE_FIELDS: the command stored for session, window and pane index
 saved_command() { awk -F '\t' -v s="$1" -v w="$2" -v p="$3" '$1 == "pane" && $2 == s && $3 == w && $6 == p { print substr($11, 2) }' "$(last_save)"; }
 
-# A window is called after tmux itself until its shell runs.
-wait_for_names() { wait_for '! tm list-windows -a -F "#{window_name}" | grep -q "^tmux$"'; }
+# A window is called after tmux itself until its shell runs, or kernel_task on macOS.
+wait_for_names() { wait_for '! tm list-windows -a -F "#{window_name}" | grep -qE "^(tmux|kernel_task)$"'; }
 
 # --- assertions ------------------------------------------------------------
 

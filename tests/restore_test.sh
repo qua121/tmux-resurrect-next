@@ -99,6 +99,7 @@ test_special_characters_in_names() {
 		tm new-window -d -t "keep:$i"
 		tm rename-window -t "keep:$i" -- "$(plain "$n")"
 	done
+	wait_for_names
 	local before; before="$(sessions; tm list-windows -t keep -F '#{window_index} #{window_name}')"
 	contains "$before" 'C#Sharp #S'
 	save; reboot; restore

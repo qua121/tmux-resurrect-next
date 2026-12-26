@@ -119,7 +119,7 @@ test_line_breaks_in_arguments() {
 	wait_for '[ "$(tm display-message -p -t 0: "#{pane_current_command}")" != bash ]' || fail "python did not start"
 	save
 	if [ -r /proc/self/cmdline ]; then eq "python3 -c import\\ time\$'\n'time.sleep\\(300\\)" "$(saved_command 0 0 0)"; fi
-	contains "$(cat "$(last_save)")" "$(printf 'inexact\t0\t0\t0\t:python3 -c ')"
+	contains "$(grep "^inexact" "$(last_save)")" ' -c import' # its first word is different on macOS
 	eq 1 "$(grep -c '^pane' "$(last_save)")" "pane lines"
 	eq "" "$(grep -vE '^(pane|window|session|state|inexact)' "$(last_save)")" "stray lines in the save"
 }

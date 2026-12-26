@@ -18,15 +18,17 @@ process_table() {
 # awk functions that work on this table
 PROCESSES='
 	# The arguments of a shell with spaces around them, or nothing for other programs:
-	# "zsh", "-bash", "/bin/fish -l", "python3 /usr/bin/xonsh"
+	# "zsh", "-bash", "/bin/fish -l", "python3 /usr/bin/xonsh"; "Python" on macOS
 	function shell_arguments(pid,   command, name) {
 		command = args[pid]
-		if (command ~ /^[^ ]*python[0-9.]* [^ ]*xonsh/) sub(/^[^ ]* /, "", command)
+		if (command ~ /^[^ ]*[Pp]ython[0-9.]* [^ ]*xonsh/) sub(/^[^ ]* /, "", command)
 		name = command; sub(/ .*/, "", name); sub(/.*\//, "", name); sub(/^-/, "", name)
 		if (name !~ shells) return ""
 		sub(/^[^ ]*/, "", command)
 		return command " "
 	}
+	# A new pane is a copy of the tmux server for a moment, until its program starts.
+	function is_starting(pid) { return !(pid in args) || args[pid] == args[parent[pid]] }
 	# Is the process, or something it started, in the foreground group of the pane?
 	function in_foreground(pid, group, depth,   list, n, i) {
 		if (pgid[pid] == group) return 1
@@ -48,9 +50,10 @@ PROCESSES='
 		line = $0; sub(/^ +/, "", line)
 		split(line, field, / +/)
 		for (i = 1; i <= 5; i++) sub(/^[^ ]+ */, "", line)
+		sub(/ +$/, "", line) # programs that change their name leave spaces on macOS
 		pid = field[1]
 		if (line == "" || line ~ /<defunct>$/) next
-		args[pid] = line; pgid[pid] = field[3]; tpgid[pid] = field[4]; stat[pid] = field[5]
+		args[pid] = line; parent[pid] = field[2]; pgid[pid] = field[3]; tpgid[pid] = field[4]; stat[pid] = field[5]
 		children[field[2]] = children[field[2]] " " pid
 		next
 	}
@@ -60,7 +63,7 @@ PROCESSES='
 # `tmux new-window htop`, or if that is a shell, what runs in it.
 select_processes() {
 	awk -v u="$u" -v shells="$SHELLS" "$PROCESSES"'
-		$1 in args {
+		!is_starting($1) {
 			chosen = (shell_arguments($1) == "") ? $1 : job_of($1)
 			if (chosen != "") print $1 u chosen u args[chosen]
 		}
@@ -74,6 +77,7 @@ is_idle() { # PANE PID
 	echo "$1" | awk -v shells="$SHELLS" "$PROCESSES"'
 		{
 			pid = $1
+			if (is_starting(pid)) exit 1
 			for (depth = 0; depth < 8; depth++) {
 				arguments = shell_arguments(pid)
 				if (arguments == "") exit (depth ? 1 : 2)

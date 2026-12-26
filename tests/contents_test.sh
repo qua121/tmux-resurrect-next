@@ -4,13 +4,15 @@ contents_come_back() { # SHELL, OPTION THAT SHOWS A LOGIN SHELL
 	command -v "$1" >/dev/null || skip "$1 is not installed"
 	conf "set -g default-shell $(command -v "$1")" "set -g @resurrect-capture-pane-contents on"
 	printf 'PROMPT="$ "\nunset zle_bracketed_paste\n' > "$HOME/.zshrc"
+	# not what a distribution does for all users, which can ask questions
+	printf 'unsetopt global_rcs\n' > "$HOME/.zshenv"
 	mkdir -p "$HOME/.config/fish"
 	printf 'function fish_prompt; printf "$ "; end\nset -g fish_greeting ""\n' > "$HOME/.config/fish/config.fish"
 	start_server -s "it's/a" -c "$T/work"
 	local i
 	for i in 1 2 3 4 5; do tm new-window -d -c "$T/work"; done
 	for i in 0 1 2 3 4 5; do
-		wait_for "screen :$i | grep -q '\\$'" || fail "no prompt"
+		wait_for "screen :$i | grep -q '\\$'" || fail "no prompt: $(screen ":$i")"
 		run_in ":$i" "echo marker-4$i"
 	done
 	for i in 0 1 2 3 4 5; do wait_for "screen :$i | grep -q '^marker-4$i'" || fail "nothing printed"; done
