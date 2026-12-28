@@ -150,6 +150,13 @@ test_restore_from_the_first_pane() {
 	wait_for '[ -e "$T/hook" ]' || fail "the last hook did not run"
 }
 
+test_restore_several_sessions_from_the_first_pane() {
+	start_server -s 0; tm new-window -d -n more; tm new-session -d -s one; save; reboot
+	run_in 0: "'$PLUGIN_DIR/bin/tmux-encore' restore 0 one"
+	wait_for '[ "$(sessions | tr "\n" " ")" = "0 one " ]' || fail "sessions: $(sessions | tr '\n' ' ')"
+	eq 2 "$(tm list-windows -t =0: | wc -l | tr -d ' ')" "windows"
+}
+
 test_hooks_talk_to_the_other_server() {
 	tm -L other new-session -d -s there
 	tm -L other set -g @resurrect-hook-post-save-all "sh -c 'tmux list-sessions -F \"#{session_name}\"' > '$T/hook'"

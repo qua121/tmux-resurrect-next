@@ -422,7 +422,7 @@ show_session() { # CLIENT, SESSION NAME
 # Moves the clients of a new server to the restored sessions, and removes the
 # session they were in unless the user gave it a name.
 replace_bootstrap_session() {
-	local client target="$BOOTSTRAP_NAME" last="" name="$BOOTSTRAP_NAME" n=1
+	local client target="$BOOTSTRAP_NAME" last="" name="$BOOTSTRAP_NAME" n=1 shell_pid
 	[ -n "$BOOTSTRAP_ID" ] || return
 	if [[ "$BOOTSTRAP_NAME" != *[!0-9]* ]]; then
 		target="$STATE_SESSION" last="$STATE_LAST_SESSION"
@@ -441,12 +441,21 @@ replace_bootstrap_session() {
 		[ -n "$last" ] && show_session "$client" "$last"
 		show_session "$client" "$target"
 	done < <(tmux list-clients -t "$BOOTSTRAP_ID" -F "#{client_name}")
-	if [ "$TMUX_PANE" = "$BOOTSTRAP_PANE" ]; then
-		# This script runs there. It loses its terminal, but it is not done yet.
-		trap '' HUP
-		exec >/dev/null
+	if [ "$TMUX_PANE" != "$BOOTSTRAP_PANE" ]; then
+		tmux kill-session -t "$BOOTSTRAP_ID"
+		return
 	fi
+	# This script runs there. It loses its terminal, but it is not done yet.
+	trap '' HUP
+	exec >/dev/null
+	shell_pid="$(tmux display-message -p -t "$BOOTSTRAP_PANE" "#{pane_pid}")"
 	tmux kill-session -t "$BOOTSTRAP_ID"
+	# The signals for that come a bit later, and end any tmux command that runs then.
+	# There are no more of them when the shell is gone.
+	while [ -n "$shell_pid" ] && kill -0 "$shell_pid" 2>/dev/null && [ "$n" -le 20 ]; do
+		n=$((n + 1))
+		sleep 0.05
+	done
 }
 
 # A single session is restored because somebody wants to work in it.
