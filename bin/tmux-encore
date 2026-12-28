@@ -4,7 +4,7 @@
 
 usage() {
 	cat <<-'TEXT'
-		Usage: tmux-resurrect [-L socket-name | -S socket-path] COMMAND
+		Usage: tmux-encore [-L socket-name | -S socket-path] COMMAND
 
 		  save                  save all sessions
 		  restore               restore the last save; starts tmux if it is not running
@@ -17,7 +17,7 @@ usage() {
 
 		For example, to start tmux with everything as it was:
 
-		  tmux-resurrect restore && tmux attach
+		  tmux-encore restore && tmux attach
 	TEXT
 }
 

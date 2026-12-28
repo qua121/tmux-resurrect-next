@@ -54,7 +54,7 @@ Description=tmux
 [Service]
 Type=forking
 ExecStart=/usr/bin/tmux new-session -d
-ExecStop=%h/.tmux/plugins/tmux-resurrect-next/bin/tmux-resurrect save
+ExecStop=%h/.tmux/plugins/tmux-encore/bin/tmux-encore save
 ExecStop=/usr/bin/tmux kill-server
 
 [Install]

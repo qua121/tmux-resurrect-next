@@ -42,7 +42,7 @@ show_menu() {
 		items+=("$(literal " $session  #[dim]$windows, $(time_of "$file")" | sed 's/##\[dim\]/#[dim]/')" "${KEYS:$count:1}" "$(menu_command "${file##*/} $(number_in_save "$file" "$session")")")
 		count=$((count + 1))
 	done < <(saved_sessions)
-	[ "$more" -eq 0 ] || items+=("-  and $more older ones: tmux-resurrect sessions" "" "")
+	[ "$more" -eq 0 ] || items+=("-  and $more older ones: tmux-encore sessions" "" "")
 	if [ "$count" -eq 0 ]; then
 		say "All saved sessions are running."
 	else

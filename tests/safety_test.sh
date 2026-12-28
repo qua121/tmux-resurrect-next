@@ -134,7 +134,7 @@ test_other_server_is_checked_too() {
 	start_server -s saved; save; reboot
 	tm -L other new-session -d -s 0 -c "$T/work"; tm -L other send-keys -t 0: 'less /etc/hosts' Enter
 	wait_for '[ "$(tm -L other display-message -p -t 0: "#{pane_current_command}")" = less ]'
-	run_in 0: "'$PLUGIN_DIR/bin/tmux-resurrect' -L other restore; touch '$T/done'"
+	run_in 0: "'$PLUGIN_DIR/bin/tmux-encore' -L other restore; touch '$T/done'"
 	wait_for '[ -e "$T/done" ]' 200
 	local commands; commands="$(tm -L other list-panes -a -F '#{pane_current_command}')"
 	tm -L other kill-server
@@ -148,17 +148,17 @@ test_server_that_ends_during_a_save() {
 	rm "$T/bin/tmux"
 	printf '#!/bin/sh\ncase "$*" in *capture-pane*) "%s" kill-server; sleep 0.2 ;; esac\nexec "%s" "$@"\n' "$TMUX_BIN" "$TMUX_BIN" > "$T/bin/tmux"
 	chmod +x "$T/bin/tmux"
-	"$PLUGIN_DIR/bin/tmux-resurrect" save >/dev/null 2>&1
+	"$PLUGIN_DIR/bin/tmux-encore" save >/dev/null 2>&1
 	contains "$(gzip -dc "$SAVE_DIR/pane_contents.tar.gz" | tar xOf -)" precious
 }
 
 test_new_files_have_the_permissions_of_the_user() {
 	start_server -s work; save; stop_server
-	(umask 022; "$PLUGIN_DIR/bin/tmux-resurrect" restore >/dev/null)
+	(umask 022; "$PLUGIN_DIR/bin/tmux-encore" restore >/dev/null)
 	tm set -g @resurrect-hook-post-save-all "umask > '$T/hook'"
 	run_in work: "umask > '$T/pane'"
 	wait_for '[ -s "$T/pane" ]'
-	(umask 022; "$PLUGIN_DIR/bin/tmux-resurrect" save >/dev/null)
+	(umask 022; "$PLUGIN_DIR/bin/tmux-encore" save >/dev/null)
 	eq "0022 0022" "$(cat "$T/pane") $(cat "$T/hook")" "umask in a pane and in a hook"
 	eq "-rw-------" "$(ls -lL "$(last_save)" | cut -c1-10)" "permissions of the save"
 }

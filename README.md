@@ -1,17 +1,17 @@
-# tmux-resurrect-next
+# tmux-encore
 
-**Your tmux sessions survive a restart.** This is the maintained continuation of
-[tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect), with the
-automatic saving and restoring of
-[tmux-continuum](https://github.com/tmux-plugins/tmux-continuum) built in.
+**Your tmux sessions survive a restart.** Windows, splits, directories and programs come
+back as they were, by a key, from the command line or automatically.
 
-[![tests](https://github.com/qua121/tmux-resurrect-next/actions/workflows/test.yml/badge.svg)](https://github.com/qua121/tmux-resurrect-next/actions/workflows/test.yml)
+[![tests](https://github.com/qua121/tmux-encore/actions/workflows/test.yml/badge.svg)](https://github.com/qua121/tmux-encore/actions/workflows/test.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
 
-![tmux with three sessions is stopped. After "tmux-resurrect restore && tmux attach", the same windows and splits are there again, with vim, the log and the shell as they were.](docs/images/demo.gif)
+![tmux with three sessions is stopped. After "tmux-encore restore && tmux attach", the same windows and splits are there again, with vim, the log and the shell as they were.](docs/images/demo.gif)
 
-It is a drop-in replacement: the same options, keys, hooks and add-ons work, and
-the saves you already have can still be restored.
+tmux-encore is built on [tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect)
+and [tmux-continuum](https://github.com/tmux-plugins/tmux-continuum), in one plugin. The same
+options, keys, hooks and add-ons work, which is why the options still begin with `@resurrect-`
+and `@continuum-`, and the saves you already have can still be restored.
 
 ## Switching from tmux-resurrect
 
@@ -20,7 +20,7 @@ In `.tmux.conf`, replace the old plugins:
 ```diff
 -set -g @plugin 'tmux-plugins/tmux-resurrect'
 -set -g @plugin 'tmux-plugins/tmux-continuum'
-+set -g @plugin 'qua121/tmux-resurrect-next'
++set -g @plugin 'qua121/tmux-encore'
 +set -g @continuum-save-interval '15'  # minutes; leave this out to save only by key
 ```
 
@@ -57,26 +57,26 @@ The [changelog](CHANGELOG.md) has the complete list.
 And there is something new:
 
 - **Bring back a single session**, even one that you closed days ago:
-  `tmux-resurrect restore project`, or [a menu](docs/restoring_sessions.md) in tmux.
+  `tmux-encore restore project`, or [a menu](docs/restoring_sessions.md) in tmux.
 - **Restore from the command line**, also when tmux is not running:
-  `tmux-resurrect restore && tmux attach`.
+  `tmux-encore restore && tmux attach`.
 - **The save from before a restart is kept** when automatic saves replace the last
-  one: `tmux-resurrect restore --previous`.
+  one: `tmux-encore restore --previous`.
 
 ## Installation
 
 With [TPM](https://github.com/tmux-plugins/tpm), add this to `.tmux.conf` and press
 `prefix + I`:
 
-    set -g @plugin 'qua121/tmux-resurrect-next'
+    set -g @plugin 'qua121/tmux-encore'
 
 Without it:
 
-    git clone https://github.com/qua121/tmux-resurrect-next ~/.tmux/plugins/tmux-resurrect-next
+    git clone https://github.com/qua121/tmux-encore ~/.tmux/plugins/tmux-encore
 
 and at the end of `.tmux.conf`:
 
-    run-shell ~/.tmux/plugins/tmux-resurrect-next/resurrect.tmux
+    run-shell ~/.tmux/plugins/tmux-encore/encore.tmux
 
 You need tmux 2.7 or newer and bash 3.2 or newer.
 
@@ -115,14 +115,14 @@ More: [automatic saving and restoring](docs/automatic_saving_and_restoring.md),
 
 ### On the command line
 
-The script is `bin/tmux-resurrect` in the directory of the plugin. A link makes it
+The script is `bin/tmux-encore` in the directory of the plugin. A link makes it
 a command:
 
-    ln -s ~/.tmux/plugins/tmux-resurrect-next/bin/tmux-resurrect ~/.local/bin/
+    ln -s ~/.tmux/plugins/tmux-encore/bin/tmux-encore ~/.local/bin/
 
-    tmux-resurrect restore            # everything; starts tmux if necessary
-    tmux-resurrect restore project    # one session
-    tmux-resurrect sessions           # which ones are there?
+    tmux-encore restore            # everything; starts tmux if necessary
+    tmux-encore restore project    # one session
+    tmux-encore sessions           # which ones are there?
 
 ## What is different on purpose
 
@@ -144,8 +144,7 @@ a command:
 
 runs about 130 tests, each in a tmux server of its own, so your sessions are not
 touched. They pass with tmux 2.7, 2.8, 2.9a, 3.0a, 3.1c, 3.2a, 3.3a, 3.4, 3.5a,
-3.6b, 3.7c and 3.8a. `PLUGIN_DIR=/path/to/tmux-resurrect tests/run.sh` runs them
-against the original.
+3.6b, 3.7c and 3.8a.
 
 ## Who maintains this
 
@@ -159,9 +158,9 @@ here.
 
 Also in this series:
 
-- [cmatrix-next](https://github.com/qua121/cmatrix-next): the falling characters of "The Matrix" for your terminal
-- [stl-thumb-next](https://github.com/qua121/stl-thumb-next): pictures of 3D models in the file manager
-- [aichat-next](https://github.com/qua121/aichat-next): language models in your terminal, with MCP tools
+- [kanafall](https://github.com/qua121/kanafall): the falling characters of "The Matrix" for your terminal
+- [meshglance](https://github.com/qua121/meshglance): pictures of 3D models in the file manager
+- [termparley-ai](https://github.com/qua121/termparley-ai): language models in your terminal, with MCP tools
 
 ## Credits
 

@@ -1,6 +1,6 @@
 # Checks of the code itself.
 
-shell_files() { (cd "$PLUGIN_DIR" && ls resurrect.tmux bin/* scripts/*.sh strategies/*.sh save_command_strategies/*.sh); }
+shell_files() { (cd "$PLUGIN_DIR" && ls encore.tmux bin/* scripts/*.sh strategies/*.sh save_command_strategies/*.sh); }
 
 test_shellcheck() {
 	command -v shellcheck >/dev/null || skip "shellcheck is not installed"

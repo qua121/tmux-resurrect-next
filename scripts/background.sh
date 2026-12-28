@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Restores the last save when the tmux server starts, and then saves periodically.
-# resurrect.tmux starts it. It ends when both are switched off, or with the server.
+# encore.tmux starts it. It ends when both are switched off, or with the server.
 #
 # The original tmux-continuum put its timer into the status line. It stopped
 # without a word when a theme replaced the status line, when the status line was

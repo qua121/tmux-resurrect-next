@@ -154,7 +154,7 @@ test_file_names_do_not_run_commands() {
 
 # The same where the arguments are not known exactly, as on macOS
 test_uncertain_command_is_typed_but_not_run() {
-	mkdir "$T/plugin" && cp -R "$PLUGIN_DIR"/{bin,resurrect.tmux,save_command_strategies,scripts,strategies} "$T/plugin/"
+	mkdir "$T/plugin" && cp -R "$PLUGIN_DIR"/{bin,encore.tmux,save_command_strategies,scripts,strategies} "$T/plugin/"
 	PLUGIN_DIR="$T/plugin"
 	printf '#!/bin/sh\n[ "$1" ] && echo "less a;touch pwned"\n' > "$PLUGIN_DIR/save_command_strategies/test.sh"
 	chmod +x "$PLUGIN_DIR/save_command_strategies/test.sh"

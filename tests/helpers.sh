@@ -46,7 +46,7 @@ start_server() {
 	load_plugin
 }
 
-load_plugin() { tm run-shell "'$PLUGIN_DIR/resurrect.tmux'"; }
+load_plugin() { tm run-shell "'$PLUGIN_DIR/encore.tmux'"; }
 
 stop_server() {
 	detach

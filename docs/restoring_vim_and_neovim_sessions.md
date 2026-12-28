@@ -10,7 +10,7 @@
         # for neovim
         set -g @resurrect-strategy-nvim 'session'
 
-`tmux-resurrect` will now restore vim and neovim sessions if `Session.vim` file
+`tmux-encore` will now restore vim and neovim sessions if `Session.vim` file
 is present. A session file that you named yourself, as in `vim -S work.vim`, is
 used again.
 

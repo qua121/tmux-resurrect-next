@@ -40,7 +40,7 @@ contains space-separated list of additional programs to restore.
 
         set -g @resurrect-processes ':all:'
 
-  Be *very careful* with this: tmux-resurrect can not know which programs take
+  Be *very careful* with this: tmux-encore can not know which programs take
   which context, and a `sudo mkfs.vfat /dev/sdb` that was just formatting an
   external USB stick could wipe your backup hard disk if that's what's attached
   after rebooting.
@@ -72,7 +72,7 @@ What you write yourself, after a `->` or in a [hook](hooks.md), is always run.
 > I don't understand tilde `~`, what is it and why is it used when restoring
   programs?
 
-Let's say you use `rails server` command often. You want `tmux-resurrect` to
+Let's say you use `rails server` command often. You want `tmux-encore` to
 save and restore it automatically. You might try adding `rails server` to the
 list of programs that will be restored:
 
@@ -152,7 +152,7 @@ Here's the general workflow for figuring this out:
 ### Working with NodeJS <a name="nodejs"></a>
 If you are working with NodeJS, you may get some troubles with configuring restoring programs.
 
-Particularly, some programs like `gulp`, `grunt` or `npm` are not saved with parameters so tmux-resurrect cannot restore it. This is actually **not tmux-resurrect's issue** but more likely, those programs' issues. For example if you run `gulp watch` or `npm start` and then try to look at `ps` or `pgrep`, you will only see `gulp` or `npm`.
+Particularly, some programs like `gulp`, `grunt` or `npm` are not saved with parameters so tmux-encore cannot restore it. This is actually **not tmux-encore's issue** but more likely, those programs' issues. For example if you run `gulp watch` or `npm start` and then try to look at `ps` or `pgrep`, you will only see `gulp` or `npm`.
 
 To deal with these issues, one solution is to use [yarn](https://yarnpkg.com/en/docs/install) which a package manager for NodeJS and an alternative for `npm`. It's nearly identical to `npm` and very easy to use. Therefore you don't have to do any migration, you can simply use it immediately. For example:
 - `npm test` is equivalent to `yarn test`,
@@ -189,7 +189,7 @@ we use
 
 
 #### nvm
-If you use `nvm` in your project, here is how you could config tmux-resurrect:
+If you use `nvm` in your project, here is how you could config tmux-encore:
 
     set -g @resurrect-processes '"~yarn gulp test->nvm use && gulp test"'
 

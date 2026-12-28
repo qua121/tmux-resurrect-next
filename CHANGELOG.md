@@ -7,8 +7,9 @@ with `c#` of
 
 ### v5.0.0, 2026-12-26
 
-The first release as tmux-resurrect-next. Options, keys, hooks and the format of the
-saves are those of v4.0.0.
+The first release of tmux-encore, which is built on tmux-resurrect v4.0.0 and
+tmux-continuum. Options, keys, hooks and the format of the saves are the same. The file to
+run without TPM is `encore.tmux`.
 
 **Saving**
 
@@ -95,7 +96,7 @@ saves are those of v4.0.0.
 ### v3.0.0, 2021-08-30
 - save and restore tmux pane contents (@laomaiweng)
 - update tmux-test to solve issue with recursing git submodules in that project
-- set options quietly in `resurrect.tmux` script
+- set options quietly in `encore.tmux` script
 - improve pane contents restoration: `cat <file>` is no longer shown in pane
   content history
 - refactoring: drop dependency on `paste` command

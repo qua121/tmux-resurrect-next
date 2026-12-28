@@ -51,7 +51,7 @@ test_second_server_does_not_save() {
 	start_server -s first
 	wait_for '[ -s "$(last_save)" ]' 200 || fail "nothing was saved"
 	tm -L second new-session -d -s other
-	tm -L second run-shell "'$PLUGIN_DIR/resurrect.tmux'"
+	tm -L second run-shell "'$PLUGIN_DIR/encore.tmux'"
 	sleep 2.5
 	local second; second="$(tm -L second list-sessions -F '#{session_name}')"
 	tm -L second kill-server
@@ -73,7 +73,7 @@ test_restore_on_start() {
 	save
 	stop_server
 	tm new-session -d -s 0
-	tm run-shell "'$PLUGIN_DIR/resurrect.tmux'"
+	tm run-shell "'$PLUGIN_DIR/encore.tmux'"
 	wait_for '[ "$(sessions)" = work ]' 200 || fail "sessions: $(sessions) $(why_not)"
 	sleep 0.3
 	eq 0 "$(tm display-message -p -t work: '#{pane_in_mode}')" "something covers the pane"
@@ -109,7 +109,7 @@ test_save_from_before_the_restart_is_kept() {
 	reboot -s other
 	wait_for 'grep -q other "$(last_save)"' 200 || fail "the new server does not save"
 	contains "$(cat "$SAVE_DIR/previous")" "precious"
-	"$PLUGIN_DIR/bin/tmux-resurrect" restore --previous >/dev/null || fail "restore --previous failed"
+	"$PLUGIN_DIR/bin/tmux-encore" restore --previous >/dev/null || fail "restore --previous failed"
 	contains "$(sessions)" "precious"
 }
 
@@ -122,7 +122,7 @@ test_no_save_during_a_restore() {
 	save
 	reboot
 	# Periodic saves start in the middle of a slow restore.
-	tm set -g @resurrect-hook-pre-restore-all "touch '$T/started'; tmux set -g @continuum-save-interval 1s; '$PLUGIN_DIR/resurrect.tmux'"
+	tm set -g @resurrect-hook-pre-restore-all "touch '$T/started'; tmux set -g @continuum-save-interval 1s; '$PLUGIN_DIR/encore.tmux'"
 	tm set -g @resurrect-hook-pre-restore-pane-processes "sleep 2.5"
 	restore
 	wait_for '[ -n "$(saves_since)" ]' 40
@@ -156,7 +156,7 @@ test_status_line_without_placeholder_is_not_touched() {
 }
 
 # The configuration of a new server that loads the plugin and then takes its time
-slow_configuration() { conf "$@" "run-shell \"'$PLUGIN_DIR/resurrect.tmux'\"" "run-shell 'sleep 1'"; }
+slow_configuration() { conf "$@" "run-shell \"'$PLUGIN_DIR/encore.tmux'\"" "run-shell 'sleep 1'"; }
 
 test_restore_waits_for_the_configuration() {
 	start_server -s work; save; stop_server

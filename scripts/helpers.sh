@@ -106,7 +106,7 @@ tmux_at_least() {
 
 supported_tmux_version_ok() {
 	tmux_at_least "$SUPPORTED_VERSION" && return 0
-	say "tmux-resurrect needs tmux $SUPPORTED_VERSION or newer, this is $TMUX_VERSION."
+	say "tmux-encore needs tmux $SUPPORTED_VERSION or newer, this is $TMUX_VERSION."
 	return 1
 }
 

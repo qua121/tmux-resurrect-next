@@ -1,10 +1,10 @@
 # The command line tool, scripts started from a terminal, and the session menu.
 
-cli() { "$PLUGIN_DIR/bin/tmux-resurrect" "$@"; }
+cli() { "$PLUGIN_DIR/bin/tmux-encore" "$@"; }
 
 # tmux reads this file instead of the user's configuration.
 plugin_in_config() {
-	conf "run-shell \"'$PLUGIN_DIR/resurrect.tmux'\""
+	conf "run-shell \"'$PLUGIN_DIR/encore.tmux'\""
 	cp "$CONF" "$HOME/.tmux.conf"
 }
 
@@ -32,7 +32,7 @@ test_restore_from_a_terminal_while_tmux_runs() {
 test_restore_from_within_the_first_pane() {
 	start_server -s work; tm new-window -d -t work:3
 	save; reboot
-	run_in 0: "'$PLUGIN_DIR/bin/tmux-resurrect' restore"
+	run_in 0: "'$PLUGIN_DIR/bin/tmux-encore' restore"
 	wait_for '[ "$(sessions)" = work ]' || fail "sessions: $(sessions)"
 	eq 2 "$(tm list-windows -t work | wc -l | tr -d ' ')" "windows"
 }
@@ -99,8 +99,8 @@ test_other_socket() {
 
 test_link_to_the_tool() {
 	start_server
-	ln -s "$PLUGIN_DIR/bin/tmux-resurrect" "$T/bin/tmux-resurrect"
-	eq "Tmux environment saved!" "$(tmux-resurrect save)"
+	ln -s "$PLUGIN_DIR/bin/tmux-encore" "$T/bin/tmux-encore"
+	eq "Tmux environment saved!" "$(tmux-encore save)"
 }
 
 test_session_menu() {
@@ -124,8 +124,8 @@ test_session_menu() {
 
 test_nothing_of_ours_in_the_environment_of_tmux() {
 	start_server -s work; save; stop_server
-	tm -L one new-session -d -s work; "$PLUGIN_DIR/bin/tmux-resurrect" -L one save >/dev/null || fail "save failed"; tm -L one kill-server; sleep 0.3
-	"$PLUGIN_DIR/bin/tmux-resurrect" -L one restore >/dev/null || fail "restore failed"
+	tm -L one new-session -d -s work; "$PLUGIN_DIR/bin/tmux-encore" -L one save >/dev/null || fail "save failed"; tm -L one kill-server; sleep 0.3
+	"$PLUGIN_DIR/bin/tmux-encore" -L one restore >/dev/null || fail "restore failed"
 	local environment; environment="$(tm -L one show-environment -g)"
 	tm -L one kill-server
 	lacks "$environment" RESURRECT
@@ -135,9 +135,9 @@ test_restore_of_a_file_is_not_mixed_with_the_automatic_one() {
 	start_server -s old; save
 	local old; old="$SAVE_DIR/$(readlink "$(last_save)")"
 	tm new-session -d -s newer; tm kill-session -t old; save; stop_server
-	conf "set -g @continuum-restore on" "run-shell \"'$PLUGIN_DIR/resurrect.tmux'\""
+	conf "set -g @continuum-restore on" "run-shell \"'$PLUGIN_DIR/encore.tmux'\""
 	cp "$CONF" "$HOME/.tmux.conf"
-	"$PLUGIN_DIR/bin/tmux-resurrect" restore --file "$old" >/dev/null || fail "restore failed"
+	"$PLUGIN_DIR/bin/tmux-encore" restore --file "$old" >/dev/null || fail "restore failed"
 	sleep 1
 	eq old "$(sessions)"
 }
@@ -145,7 +145,7 @@ test_restore_of_a_file_is_not_mixed_with_the_automatic_one() {
 test_restore_from_the_first_pane() {
 	start_server -s work; save; reboot
 	tm set -g @resurrect-hook-post-restore-all "touch '$T/hook'"
-	run_in 0: "'$PLUGIN_DIR/bin/tmux-resurrect' restore"
+	run_in 0: "'$PLUGIN_DIR/bin/tmux-encore' restore"
 	wait_for '[ "$(sessions)" = work ]' || fail "sessions: $(sessions)"
 	wait_for '[ -e "$T/hook" ]' || fail "the last hook did not run"
 }
@@ -153,13 +153,13 @@ test_restore_from_the_first_pane() {
 test_hooks_talk_to_the_other_server() {
 	tm -L other new-session -d -s there
 	tm -L other set -g @resurrect-hook-post-save-all "sh -c 'tmux list-sessions -F \"#{session_name}\"' > '$T/hook'"
-	"$PLUGIN_DIR/bin/tmux-resurrect" -L other save >/dev/null
+	"$PLUGIN_DIR/bin/tmux-encore" -L other save >/dev/null
 	tm -L other kill-server
 	eq there "$(cat "$T/hook")"
 }
 
 test_list_without_a_save() {
-	local out; out="$("$PLUGIN_DIR/bin/tmux-resurrect" list 2>&1)" && fail "no error"
+	local out; out="$("$PLUGIN_DIR/bin/tmux-encore" list 2>&1)" && fail "no error"
 	contains "$out" "no save in $SAVE_DIR"
 	contains "$out" "start tmux first"
 }
