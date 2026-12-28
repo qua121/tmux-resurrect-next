@@ -109,7 +109,7 @@ save_periodically() {
 		last="$(get_tmux_option "$last_save_time_option" "0")"
 		wait=$((last + seconds - $(date +%s)))
 		if [ "$wait" -le 0 ]; then
-			run_script save.sh quiet
+			RESURRECT_SAVE_FOR="$$" run_script save.sh quiet
 			# also after a failed save, to not try again all the time
 			tmux set-option -gq "$last_save_time_option" "$(date +%s)"
 		else

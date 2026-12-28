@@ -192,6 +192,11 @@ save_all() {
 	execute_hook "pre-save-all"
 	PANES="$(list_panes)"
 	[ -n "$PANES" ] || { say "Nothing saved: tmux did not answer."; return 1; }
+	# Has tmux been restarted since background.sh called this? Then these are the panes of
+	# the new server, which still has to note which save is from before the restart.
+	if [ -n "$RESURRECT_SAVE_FOR" ] && [ "$(tmux show-option -gqv "$background_pid_option")" != "$RESURRECT_SAVE_FOR" ]; then
+		return 1
+	fi
 	COMMANDS="$(printf '%s\n' "$PANES" | awk -F "$u" '{ print $13 }' | pane_commands)"
 	file="$(new_resurrect_file)"
 	if ! { write_layout "$(global_automatic_rename)" && write_state; } > "$file" || ! has_panes "$file"; then

@@ -113,6 +113,13 @@ test_save_from_before_the_restart_is_kept() {
 	contains "$(sessions)" "precious"
 }
 
+# A periodic save of the old server that comes late
+test_late_save_after_a_restart() {
+	start_server -s new; save; rm -f "$SAVE_DIR"/*
+	tm run-shell "RESURRECT_SAVE_FOR=1 '$PLUGIN_DIR/scripts/save.sh' quiet"
+	eq "" "$(ls "$SAVE_DIR" | grep txt)" "saves"
+}
+
 saves_since() { find "$SAVE_DIR" -name '*.txt' -newer "$T/started" -exec sh -c 'grep -c ^window "$1"' _ {} \;; }
 
 test_no_save_during_a_restore() {
