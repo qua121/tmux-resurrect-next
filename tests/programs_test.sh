@@ -21,6 +21,7 @@ typed() {
 	sleep 0.6
 	i=0
 	for command; do
+		wait_for "screen 'p:$i' | sed -n 1p | grep -q '^\\$'" || fail "no prompt in window $i: $(screen "p:$i")"
 		screen "p:$i" | sed -n '1s/^\$ *//p'
 		i=$((i + 1))
 	done
